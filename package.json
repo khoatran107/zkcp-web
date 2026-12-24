@@ -1,0 +1,24 @@
+{
+  "name": "zkcp-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/seller.js src/buyer.js src/worker.js --bundle --format=esm --target=es2022 --outdir=public/dist",
+    "start": "npm run build && node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:python": "node test/cross-python.mjs",
+    "test:e2e": "npm run build && node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "@scure/bip39": "^2.5.0",
+    "bitcoinjs-lib": "^6.1.10",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1"
+  },
+  "dependencies": {
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
+    "@scure/base": "^2.5.1",
+    "@scure/btc-signer": "^2.5.0"
+  }
+}

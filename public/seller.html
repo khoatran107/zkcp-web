@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Người bán · ZKCP</title><link rel="stylesheet" href="/style.css"><script type="module" src="/dist/seller.js"></script></head><body><header><strong>ZKCP</strong><nav><a href="/seller.html">Người bán</a><a href="/buyer.html">Người mua</a></nav></header><main>
+<h1>Người bán</h1><section><h2>Ví</h2><div class="row"><label>Mạng <select id="network"></select></label><button id="connect">Kết nối ví</button></div><p id="wallet-status" class="status"></p></section>
+<section><h2>1. Vẽ ảnh</h2>
+<div class="row"><label>Công cụ <select id="tool"><option value="pen">Bút</option><option value="eraser">Tẩy</option><option value="fill">Đổ màu</option></select></label>
+<label>Cỡ nét <input id="size" type="range" min="1" max="8" value="2"></label>
+<button id="undo">Hoàn tác</button><button id="invert">Đảo màu</button><button id="clear">Xóa hết</button></div>
+<div class="canvases"><canvas id="paint" aria-label="Bảng vẽ 88x88"></canvas><figure><canvas id="viewer" class="viewer"></canvas><figcaption>Xem trước 90×90</figcaption></figure></div>
+<p class="note">Ảnh tự lưu trong trình duyệt này.</p></section>
+<section><h2>2. Mã hóa và chứng minh</h2>
+<div class="row"><label>Giá (sat) <input id="price" type="number" min="2000" value="10000"></label><button id="prove" class="main">Mã hóa và tạo pi</button></div>
+<progress id="progress" max="1" value="0"></progress><p id="prove-status" class="status"></p>
+<div id="outputs" hidden><div class="row"><button id="save-offer">Tải offer.json</button><button id="save-pi">Tải pi.bin (36 MB)</button></div>
+<label class="wide">d, mã của ảnh để người mua đối chiếu <input id="d" readonly></label></div></section>
+<section><h2>3. Claim tiền bằng k</h2>
+<label class="wide">lock.json của người mua <input id="lock-file" type="file" accept=".json"></label>
+<div class="row"><label class="grow">Nhận tiền về địa chỉ <input id="destination" placeholder="Mặc định: địa chỉ của ví"></label><label>Phí (sat/vB) <input id="fee-rate" type="number" min="1" max="500" value="2"></label></div>
+<div class="row"><button id="check-lock">Kiểm tra HTLC</button><button id="mine" class="regtest">Đào 1 block</button></div>
+<dl id="claim-review"></dl><p id="claim-status" class="status"></p><button id="claim" class="main" hidden>Ký và claim</button></section>
+</main></body></html>

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Người mua · ZKCP</title><link rel="stylesheet" href="/style.css"><script type="module" src="/dist/buyer.js"></script></head><body><header><strong>ZKCP</strong><nav><a href="/seller.html">Người bán</a><a href="/buyer.html">Người mua</a></nav></header><main>
+<h1>Người mua</h1><section><h2>Ví</h2><div class="row"><label>Mạng <select id="network"></select></label><button id="connect">Kết nối ví</button></div><p id="wallet-status" class="status"></p></section>
+<section><h2>1. Kiểm tra pi</h2>
+<div class="row"><label>offer.json <input id="offer-file" type="file" accept=".json"></label><label>pi.bin <input id="pi-file" type="file" accept=".bin"></label></div>
+<label class="wide">d của ảnh bạn muốn mua <input id="d" placeholder="64 ký tự hex" spellcheck="false"></label>
+<p class="note">Lấy d từ nguồn bạn tin. pi chỉ chứng minh ảnh khớp với d, không nói ảnh đó vẽ gì.</p>
+<button id="verify" class="main">Kiểm tra</button><progress id="progress" max="1" value="0"></progress><p id="verify-status" class="status"></p>
+<label class="wide">Hoặc mở lại <select id="deals"></select></label></section>
+<fieldset id="lock-section" disabled><section><h2>2. Khóa tiền theo h</h2><dl id="lock-review"></dl>
+<div class="row"><label>Hạn refund (block) <input id="refund-blocks" type="number"></label><label>Phí (sat/vB) <input id="fee-rate" type="number" min="1" max="500" value="2"></label></div>
+<div class="row"><button id="make-lock" class="main">Tạo HTLC</button><button id="save-lock" hidden>Tải lại lock.json</button><button id="pay" class="main" hidden>Trả tiền bằng ví</button></div>
+<p id="lock-status" class="status"></p></section></fieldset>
+<fieldset id="result-section" disabled><section><h2>3. Đọc k và giải mã</h2>
+<div class="row"><button id="check" class="main">Kiểm tra blockchain</button><button id="refund" hidden>Ký và refund</button><button id="save-image" hidden>Tải ảnh .pbm</button>
+<span class="regtest"><input id="mine-count" type="number" min="1" max="200" value="1" aria-label="Số block"><button id="mine">Đào block</button></span></div>
+<p id="result-status" class="status"></p><canvas id="viewer" class="viewer big"></canvas></section></fieldset>
+</main></body></html>
