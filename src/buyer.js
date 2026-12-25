@@ -5,7 +5,7 @@ import { decrypt, hashFile } from "./core/cipher.js";
 import { makeLock, readOffer, termsOf } from "./core/deal.js";
 import { NETWORKS, extractKey, finishSpend, planSpend } from "./core/htlc.js";
 import { fromPbm } from "./core/image.js";
-import { $, ImageViewer, action, download, downloadJson, pickedFile, pickedText, prover, review, sats, short, status, store, walletBar } from "./ui.js";
+import { $, ImageViewer, action, download, downloadJson, pickedFile, pickedText, prover, review, sats, setExplorer, showJson, showJsonText, short, status, store, walletBar } from "./ui.js";
 
 const wallet = walletBar("buyer"), deals = store("zkcp.deals"), viewer = new ImageViewer("viewer");
 let deal = null;                                       // { offer, lock?, payTxid?, k? }, chỉ có sau khi pi đã được kiểm tra
@@ -21,8 +21,11 @@ function show(next) {
   $("pay").hidden = !deal?.lock || !!deal.payTxid;
   $("make-lock").hidden = !!deal?.lock;
   $("save-lock").hidden = !deal?.lock;
+  $("key-box").hidden = true;
+  $("viewer").hidden = true;
   $("save-image").hidden = true;
-  viewer.show(null);
+  setExplorer("buyer-redeem-link", deal?.offer?.network, "tx", null);
+  $("lock-json-preview").textContent = deal?.lock ? JSON.stringify(deal.lock, null, 2) : "";
   if (!deal) return;
   $("refund-blocks").value = NETWORKS[deal.offer.network].refundBlocks;
   const rows = [["Mạng", NETWORKS[deal.offer.network].label], ["Giá", sats(deal.offer.priceSat)]];
@@ -34,9 +37,10 @@ $("deals").addEventListener("change", () => show(deals.all().find((x) => x.offer
 
 // ---------- 1. Kiểm tra pi ----------
 action("verify", "verify-status", async () => {
-  const offer = readOffer(await pickedText("offer-file", "offer.json")), wanted = $("d").value.trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(wanted)) throw new Error("Hãy nhập d của ảnh bạn muốn mua (64 ký tự hex)");
-  if (wanted !== offer.d) throw new Error("offer.json bán một ảnh khác: d không trùng với d bạn muốn mua");
+  const offer = readOffer(await pickedText("offer-file", "offer.json"));
+  const wanted = $("trusted-d").value.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(wanted)) throw new Error("Hãy nhập d cần đối chiếu");
+  if (wanted !== offer.d) throw new Error("d không trùng với offer.json");
   const pi = await pickedFile("pi-file", "pi.bin");
   if (toHex(sha256(pi)) !== offer.piSha256) throw new Error("pi.bin không phải file đi kèm offer.json này");
   $("progress").value = 0;
@@ -47,6 +51,17 @@ action("verify", "verify-status", async () => {
   show(deals.all().find((x) => x.offer.h === offer.h) ?? deals.put({ offer }));
   status("verify-status", "pi ĐÚNG: k mở được c, và nội dung là ảnh có đúng d này.", "good");
 });
+action("show-offer-json", "verify-status", async () => {
+  if (!$("offer-file").files[0]) throw new Error("Chưa chọn offer.json");
+  showJsonText("offer.json", await $("offer-file").files[0].text());
+});
+$("offer-file").addEventListener("change", async () => {
+  try {
+    const offer = readOffer(await $("offer-file").files[0].text());
+    $("offer-d").value = offer.d;
+    $("trusted-d").value = offer.d;
+  } catch { $("offer-d").value = ""; $("trusted-d").value = ""; }
+});
 
 // ---------- 2. Khóa tiền ----------
 action("make-lock", "lock-status", async () => {
@@ -56,6 +71,8 @@ action("make-lock", "lock-status", async () => {
   const lock = makeLock(deal.offer, w.pubkey, (await chain(network).tip()) + blocks);
   show(deals.put({ ...deal, lock }));                  // lưu trước khi trả tiền: mất lock là mất đường refund
   downloadJson("lock.json", lock);
+  $("lock-json-preview").textContent = JSON.stringify(lock, null, 2);
+  setExplorer("buyer-htlc-link", deal.offer.network, "address", lock.address);
   status("lock-status", "Đã tạo HTLC và tải lock.json. Hãy giữ file này, gửi một bản cho người bán, rồi trả tiền.", "good");
 });
 action("save-lock", "lock-status", () => downloadJson("lock.json", deal.lock));
@@ -82,8 +99,12 @@ action("check", "result-status", async () => {
     if (!equal(hashFile(m), fromHex(offer.d))) throw new Error("Giải mã được nhưng Poseidon(m) khác d");
     deal.m = m;
     viewer.show(fromPbm(m));
+    $("viewer").hidden = false;
+    $("key-value").value = toHex(k);
+    $("key-box").hidden = false;
     $("save-image").hidden = false;
-    return status("result-status", `Đã đọc k = ${short(toHex(k))} từ giao dịch ${short(claimed.spend.txid)}. Poseidon(m) = d, ảnh đúng.`, "good");
+    setExplorer("buyer-redeem-link", offer.network, "tx", claimed.spend.txid);
+    return status("result-status", "");
   }
   const funding = state.fundings[0];
   if (!funding) return status("result-status", "Chưa thấy tiền trong HTLC.");

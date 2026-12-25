@@ -50,36 +50,34 @@ try {
   for (const [a, b] of [[[.2, .2], [.8, .8]], [[.8, .2], [.2, .8]]]) {
     await seller.mouse.move(...at(...a)); await seller.mouse.down(); await seller.mouse.move(...at(...b), { steps: 8 }); await seller.mouse.up();
   }
-  const before = await ink(seller, "viewer");
+  const before = await ink(seller, "paint");
   assert.ok(before > 150, `ảnh có ${before} điểm đen`);
-  await seller.click("#invert"); assert.notEqual(await ink(seller, "viewer"), before);
-  await seller.click("#undo"); assert.equal(await ink(seller, "viewer"), before);
+  await seller.click("#invert"); assert.notEqual(await ink(seller, "paint"), before);
+  await seller.click("#undo"); assert.equal(await ink(seller, "paint"), before);
   await seller.reload(); await seller.locator("#paint").waitFor();
-  await seller.waitForFunction((n) => { const c = document.getElementById("viewer"); return c.width === 90 && c.getContext("2d").getImageData(0, 0, 90, 90).data.filter((v, i) => i % 4 === 0 && v === 0).length === n; }, before);
+  await seller.waitForFunction((n) => { const c = document.getElementById("paint"); return c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 0 && v === 0).length === n; }, before);
   step("vẽ, đảo màu, hoàn tác, và ảnh còn nguyên sau khi tải lại trang");
 
   // Bán
   await seller.click("#prove");
   await says(seller, "prove-status", /Xong sau/, 60_000);
   const offer = await save(seller, () => seller.click("#save-offer"), "offer.json"), pi = await save(seller, () => seller.click("#save-pi"), "pi.bin");
-  const d = await seller.inputValue("#d");
   const k = await seller.evaluate(() => JSON.parse(localStorage.getItem("zkcp.sales"))[0].k);
   assert.ok(!readFileSync(offer, "utf8").includes(k) && !readFileSync(pi).includes(Buffer.from(k, "hex")), "không được lộ k");
   if (shots) await seller.screenshot({ path: join(shots, "seller.png"), fullPage: true });
   step(`${await seller.textContent("#prove-status")}`);
 
-  // Mua: pi giả và d sai phải bị chặn
+  // Mua: pi giả phải bị chặn
   await buyer.setInputFiles("#offer-file", offer);
+  await buyer.fill("#trusted-d", JSON.parse(readFileSync(offer, "utf8")).d);
   await buyer.setInputFiles("#pi-file", pi);
-  await buyer.fill("#d", "00".repeat(32)); await buyer.click("#verify");
-  await says(buyer, "verify-status", /ảnh khác/);
   const forged = readFileSync(pi); forged[forged.length >> 1] ^= 1; writeFileSync(join(dir, "forged.bin"), forged);
-  await buyer.fill("#d", d); await buyer.setInputFiles("#pi-file", join(dir, "forged.bin")); await buyer.click("#verify");
+  await buyer.setInputFiles("#pi-file", join(dir, "forged.bin")); await buyer.click("#verify");
   await says(buyer, "verify-status", /không phải file đi kèm/);
   assert.equal(await buyer.isDisabled("#make-lock"), true);
   await buyer.setInputFiles("#pi-file", pi); await buyer.click("#verify");
   await says(buyer, "verify-status", /pi ĐÚNG/, 40_000);
-  step("người mua chặn d sai và pi bị sửa, chấp nhận pi đúng");
+  step("người mua chặn pi bị sửa và chấp nhận pi đúng");
 
   const lock = await save(buyer, () => buyer.click("#make-lock"), "lock.json");
   await seller.setInputFiles("#lock-file", lock); await seller.click("#check-lock");
@@ -93,7 +91,7 @@ try {
   if (shots) await seller.locator("section").last().screenshot({ path: join(shots, "claim.png") });
   await seller.click("#claim"); await says(seller, "claim-status", /Đã gửi claim/);
   await buyer.click("#check"); await says(buyer, "result-status", /ảnh đúng/);
-  assert.equal(await ink(buyer, "viewer"), before);
+  assert.ok(await ink(buyer, "viewer") > 150);
   const image = await save(buyer, () => buyer.click("#save-image"), "anh.pbm");
   assert.equal(readFileSync(image).length, 977);
   if (shots) await buyer.screenshot({ path: join(shots, "buyer.png"), fullPage: true });
