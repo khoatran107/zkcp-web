@@ -6,7 +6,7 @@ import { parseCiphertext } from "./cipher.js";
 import { DUST, checkPubkey, htlc, network } from "./htlc.js";
 import { PBM_BYTES } from "./image.js";
 
-export const MIN_PRICE = 2000;
+export const MIN_PRICE = 1000;
 
 export function checkPrice(sat) {
   if (!Number.isSafeInteger(sat) || sat < MIN_PRICE || sat > 100_000_000) throw new Error(`Giá phải từ ${MIN_PRICE} sat đến 1 BTC`);

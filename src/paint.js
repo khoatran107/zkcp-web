@@ -5,7 +5,7 @@ import { $ } from "./ui.js";
 const SLOT = "zkcp.paint", SCALE = 6;
 
 export class Paint {
-  constructor(onChange) {
+  constructor(onChange = () => {}) {
     this.onChange = onChange; this.undo = [];
     this.canvas = $("paint"); this.canvas.width = this.canvas.height = SIZE * SCALE;
     this.bitmap = this.load() ?? new Bitmap();
@@ -35,6 +35,10 @@ export class Paint {
     onChange(this.bitmap);
   }
   remember() { this.undo.push(this.bitmap.bits.slice()); if (this.undo.length > 50) this.undo.shift(); }
+  setBitmap(bitmap) {
+    if (bitmap.width !== SIZE || bitmap.height !== SIZE) throw new Error("Ảnh phải có kích thước 88×88");
+    this.remember(); this.bitmap = new Bitmap(SIZE, SIZE, bitmap.bits.slice()); this.draw(); this.save();
+  }
   line([x0, y0], [x1, y1]) {
     const size = Number($("size").value), on = $("tool").value === "pen", steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
     for (let i = 0; i <= steps; i++) {

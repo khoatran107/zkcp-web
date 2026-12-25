@@ -2,3 +2,7 @@ node_modules/
 public/dist/
 .regtest.json
 .regtest-test*.json
+offer.json
+pi.bin
+lock.json
+d

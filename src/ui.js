@@ -9,12 +9,45 @@ export const sats = (n) => `${n.toLocaleString("vi-VN")} sat`;
 
 export function status(id, text, kind = "") { const el = $(id); el.textContent = text; el.className = `status ${kind}`; }
 
+export async function copyText(value) {
+  if (!value) throw new Error("Không có dữ liệu để sao chép");
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const input = document.createElement("textarea");
+    input.value = value; input.style.position = "fixed"; input.style.left = "-9999px"; input.style.top = "0"; input.style.opacity = "0";
+    document.body.append(input); input.select();
+    if (!document.execCommand("copy")) throw new Error("Không thể sao chép vào clipboard");
+    input.remove();
+  }
+}
+
+function enableReadonlyCopy() {
+  document.querySelectorAll("input[readonly], textarea[readonly]").forEach((element) => {
+    element.title = "Bấm để sao chép";
+    element.style.cursor = "copy";
+    element.addEventListener("click", async (event) => {
+      event.preventDefault();
+      element.focus();
+      try {
+        await copyText(element.value);
+        element.classList.remove("copied");
+        void element.offsetWidth;
+        element.classList.add("copied");
+        setTimeout(() => element.classList.remove("copied"), 500);
+      } catch {}
+    });
+  });
+}
+enableReadonlyCopy();
+
 /** Gắn việc cho nút: khóa nút khi đang chạy, hiện lỗi vào ô trạng thái. */
 export function action(button, statusId, work) {
   $(button).addEventListener("click", async () => {
     $(button).disabled = true;
     try { await work(); }
-    catch (e) { console.error(e); status(statusId, e?.message ?? String(e), "bad"); }
+    catch (e) { status(statusId, e?.message ?? String(e), "bad"); }
     finally { $(button).disabled = false; }
   });
 }
@@ -25,6 +58,37 @@ export function download(name, data, type = "application/octet-stream") {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 export const downloadJson = (name, x) => download(name, JSON.stringify(x, null, 2), "application/json");
+
+export function showJson(title, value) {
+  const dialog = $("json-dialog"), heading = $("json-title"), body = $("json-body");
+  if (!dialog || !heading || !body) return;
+  heading.textContent = title;
+  body.value = JSON.stringify(value, null, 2);
+  dialog.showModal();
+}
+
+export function showJsonText(title, text) {
+  let value;
+  try { value = JSON.parse(text); } catch { value = text; }
+  showJson(title, value);
+}
+
+export function formatJsonText(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+
+export function explorerUrl(net, kind, value) {
+  if (net !== "testnet4" || !value) return null;
+  const path = kind === "address" ? "address" : "tx";
+  return `https://mempool.space/testnet4/${path}/${encodeURIComponent(value)}`;
+}
+
+export function setExplorer(id, net, kind, value) {
+  const link = $(id), url = explorerUrl(net, kind, value);
+  if (!link) return;
+  if (url) { link.href = url; link.hidden = false; }
+  else { link.removeAttribute("href"); link.hidden = true; }
+}
 
 export async function pickedFile(id, label) {
   const file = $(id).files[0];
@@ -79,16 +143,17 @@ export function walletBar(role) {
   let wallet = null;
   const reset = () => {
     wallet = null;
+    $("wallet-address").value = "";
     localStorage.setItem("zkcp.network", select.value);
     document.body.dataset.network = select.value;
-    status("wallet-status", select.value === "regtest" ? "Regtest dùng ví giả lập, vì UniSat không có mạng này." : "Chưa kết nối UniSat.");
+    status("wallet-status", "");
   };
   select.addEventListener("change", reset);
   reset();
   const get = async (net = select.value) => {
     if (net !== select.value) { select.value = net; reset(); }
     wallet ??= await connect(net, role);
-    status("wallet-status", `${wallet.name}: ${wallet.address}`, "good");
+    $("wallet-address").value = wallet.address;
     return wallet;
   };
   action("connect", "wallet-status", async () => { wallet = null; await get(); });
