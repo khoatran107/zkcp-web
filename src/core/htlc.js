@@ -9,7 +9,6 @@ import { concat, equal, fromHex, toHex } from "./bytes.js";
 
 // Cố ý không có mainnet: đây là bản demo.
 export const NETWORKS = {
-  regtest: { label: "Regtest (node local)", bech32: "bcrt", apis: ["/api/regtest"], refundBlocks: 20, claimMargin: 2 },
   testnet4: { label: "Testnet4", bech32: "tb", refundBlocks: 144, claimMargin: 6,
     apis: ["https://blockstream.info/testnet4/api", "https://mempool.space/testnet4/api"] },
 };

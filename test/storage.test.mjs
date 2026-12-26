@@ -19,7 +19,7 @@ after(() => { server?.kill(); rmSync(tmp, { recursive: true, force: true }); });
 
 const token = () => randomBytes(32).toString("hex"), m = toPbm(new Bitmap()), d = hashFile(m);
 function sale(pi = randomBytes(200_000)) {
-  const k = keygen(), offer = makeOffer({ net: "regtest", d, h: hashKey(k), c: encrypt(k, m), claimPubkey: newKey().pub, priceSat: 5000, pi });
+  const k = keygen(), offer = makeOffer({ net: "testnet4", d, h: hashKey(k), c: encrypt(k, m), claimPubkey: newKey().pub, priceSat: 5000, pi });
   return { offer, text: JSON.stringify(offer), pi, token: token() };
 }
 const lockFor = (offer, height = 500) => JSON.stringify(makeLock(offer, newKey().pub, height));
@@ -103,10 +103,10 @@ test("pi hết hạn sau 1 ngày, offer và lock sau 35 ngày tính từ lock m�
   shift += 2 * HOUR; hit("a");
 });
 
-test("API qua HTTP: tải 36 MB nguyên vẹn, chặn khác nguồn, giới hạn số lần, tắt regtest", async () => {
+test("API qua HTTP: tải 36 MB nguyên vẹn, chặn khác nguồn, giới hạn số lần", async () => {
   const PORT = 5196, base = `http://127.0.0.1:${PORT}/api/deals`;
   server = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "inherit"],
-    env: { ...process.env, PORT, DATA_DIR: join(tmp, "http"), REGTEST: "0", TRUST_PROXY: "1" } });
+    env: { ...process.env, PORT, DATA_DIR: join(tmp, "http"), TRUST_PROXY: "1" } });
   await new Promise((r) => server.stdout.once("data", r));
   const x = sale(randomBytes(36 * 2 ** 20)), auth = { Authorization: `Bearer ${x.token}` };
   const res = await fetch(base, { method: "POST", headers: auth, body: x.text }), { id } = await res.json();
@@ -121,7 +121,6 @@ test("API qua HTTP: tải 36 MB nguyên vẹn, chặn khác nguồn, giới hạ
   assert.equal((await (await fetch(`${base}/${id}/locks`, { headers: auth })).json()).length, 1);
   assert.equal((await fetch(`${base}/${id}/locks`, { method: "POST", headers: { Origin: "http://evil.example" }, body: "{}" })).status, 403);
   for (const p of ["/../../server.mjs", "/%2e%2e/x", `/${id}/token`, `/${id}/pi.bin`]) assert.equal((await fetch(base + p)).status, 404);
-  assert.equal((await fetch(`http://127.0.0.1:${PORT}/api/regtest/blocks/tip/height`)).status, 404);
   const from = (ip) => fetch(`${base}/${id}/locks`, { method: "POST", headers: { "X-Forwarded-For": `1.1.1.1, ${ip}` }, body: "{}" }).then((r) => r.status);
   for (let i = 0; i < 60; i++) assert.equal(await from("9.9.9.9"), 400);
   assert.equal(await from("9.9.9.9"), 429);

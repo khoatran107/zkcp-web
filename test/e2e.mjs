@@ -1,12 +1,15 @@
-// Đi hết quy trình trên trình duyệt thật (Chromium của Playwright) và node regtest riêng.
+// Đi hết quy trình trên trình duyệt thật (Chromium), với blockchain Testnet4 giả và ví UniSat giả ký bằng cùng thư viện.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { makeLock } from "../src/core/deal.js";
+import { fakeChain } from "./fake-chain.mjs";
+import { addressOf, newKey, signAsUnisat } from "./signers.mjs";
 
-const NAME = "zkcp-regtest-e2e", PORT = 5198, URL_ = `http://127.0.0.1:${PORT}`, root = new URL("..", import.meta.url).pathname;
+const PORT = 5198, URL_ = `http://127.0.0.1:${PORT}`, root = new URL("..", import.meta.url).pathname;
 const cache = join(homedir(), ".cache/ms-playwright");
 const executablePath = process.env.CHROMIUM ?? readdirSync(cache).filter((x) => /^chromium-\d+$/.test(x))
   .flatMap((x) => ["chrome-linux64", "chrome-linux"].map((d) => join(cache, x, d, "chrome"))).find(existsSync);
@@ -14,7 +17,8 @@ const shots = process.env.SHOTS, dir = mkdtempSync(join(tmpdir(), "zkcp-e2e-"));
 if (shots) mkdirSync(shots, { recursive: true });
 
 const server = spawn("node", ["server.mjs"], { cwd: root, stdio: ["ignore", "pipe", "inherit"],
-  env: { ...process.env, PORT, REGTEST_NAME: NAME, REGTEST_RPC_PORT: "18598", REGTEST_SECRET: ".regtest-test-e2e.json", DATA_DIR: join(dir, "data") } });
+  env: { ...process.env, PORT, DATA_DIR: join(dir, "data") } });
+const node = fakeChain();
 let browser;
 const step = (s) => console.log("✓", s);
 try {
@@ -22,11 +26,20 @@ try {
   browser = await chromium.launch({ executablePath });
   const errors = [];
   async function open(page) {                          // mỗi vai một trình duyệt riêng, không chung localStorage
-    const p = await (await browser.newContext({ acceptDownloads: true, viewport: { width: 1000, height: 900 } })).newPage();
+    const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1000, height: 900 } }), key = newKey(), p = await context.newPage();
+    await node.route(context);
+    await p.exposeFunction("walletSign", (psbt) => signAsUnisat(psbt, key));
+    await p.exposeFunction("walletPay", (to, sat) => node.pay(to, sat));
+    await p.addInitScript(({ address, pub }) => {
+      window.balance = 1_000_000;
+      window.unisat = { requestAccounts: async () => [address], getAccounts: async () => [address], getPublicKey: async () => pub, on() {},
+        getChain: async () => ({ enum: "BITCOIN_TESTNET4" }), getBalance: async () => ({ total: window.balance }), signPsbt: (psbt) => window.walletSign(psbt),
+        sendBitcoin: async (to, sat) => { if (window.refuse) throw { code: 4001, message: "User rejected the request." }; return window.walletPay(to, sat); } };
+      setInterval(() => window.dispatchEvent(new Event("idle")), 1000);          // khỏi đợi 20 giây giữa hai lần tự cập nhật
+    }, { address: addressOf(key), pub: key.pub });
     p.on("pageerror", (e) => errors.push(e.message));
     p.on("console", (m) => { if (/Content Security Policy/.test(m.text())) errors.push(m.text()); });
     await p.goto(`${URL_}/${page}.html`);
-    await p.selectOption("#network", "regtest");
     await p.click("#connect");
     await p.locator("#wallet-status.good").waitFor({ timeout: 40_000 });
     return p;
@@ -88,7 +101,7 @@ try {
   assert.equal(await buyer.isVisible("#save-lock"), true);
   await seller.setInputFiles("#lock-file", lock); await now(seller, /chờ 1 xác nhận/);
   assert.equal(await seller.isVisible("#claim"), false);
-  await seller.click("#mine"); await now(seller, /Đến lượt bạn/); await now(buyer, /Đang chờ người bán/);
+  node.mine(); await now(seller, /Đến lượt bạn/); await now(buyer, /Đang chờ người bán/);
   await seller.click("#claim"); await now(buyer, /đã nhận được ảnh/i);
   assert.ok(await ink(buyer, "viewer") > 150);
   const png = await save(buyer, () => buyer.click("#save-image"), "anh.png");
@@ -96,7 +109,7 @@ try {
   await buyer.click("summary:text('Chi tiết kỹ thuật')");
   const pbm = readFileSync(await save(buyer, () => buyer.click("#save-pbm"), "anh.pbm"));
   assert.equal(pbm.toString("hex"), (await sale()).m);
-  await seller.click("#mine"); await now(seller, /Đã xong/);
+  node.mine(); await now(seller, /Đã xong/);
   step("gửi file bằng tay: chặn pi bị sửa, khóa tiền, nhận tiền, nhận ảnh");
 
   // Lần 2: đi trọn bằng link, có lock rác chen vào, hai bên đều tải lại trang giữa chừng
@@ -118,18 +131,21 @@ try {
   await snap(buyer, "4-mua-kiem-tra");
   await check(); await now(buyer, /khóa tiền để mua/, 40_000);
   await snap(buyer, "5-mua-khoa-tien");
-  const { makeLock } = await import("../src/core/deal.js"), { newKey } = await import("./signers.mjs");
   const junk = await fetch(`${URL_}/api/deals/${id}/locks`, { method: "POST", body: JSON.stringify(makeLock((await sale()).offer, newKey().pub, 9999)) });
   assert.equal(junk.status, 201);
   await now(seller, /đang trả tiền/);
-  await buyer.click("#pay"); await now(buyer, /chờ 1 xác nhận/); await now(seller, /chờ 1 xác nhận/);
+  await buyer.evaluate(() => { window.balance = 500; }); await buyer.click("#pay"); await says(buyer, "pay-status", /Ví chỉ có 500 sat/);
+  await buyer.evaluate(() => { window.balance = 1e6; window.refuse = true; }); await buyer.click("#pay"); await says(buyer, "pay-status", /đã hủy trong ví/);
+  await buyer.evaluate(() => { window.refuse = false; });
+  node.mine(200); await buyer.click("#pay");           // hủy rồi để quá hạn: phải tự làm khoản khóa mới
+  await now(buyer, /chờ 1 xác nhận/); await now(seller, /chờ 1 xác nhận/);
   assert.equal(await buyer.isVisible("#save-lock"), false, "lock đã tự gửi thì không bắt người mua gửi file");
   await buyer.reload(); await now(buyer, /chờ 1 xác nhận/);
-  await buyer.click("#mine"); await now(buyer, /Đang chờ người bán/); await snap(buyer, "6-mua-cho");
+  node.mine(); await now(buyer, /Đang chờ người bán/); await snap(buyer, "6-mua-cho");
   await seller.reload(); await now(seller, /Đến lượt bạn/); await says(seller, "claim", /Nhận 9\.\d+ sat/); await snap(seller, "7-ban-nhan-tien");
   await seller.click("#claim"); await now(seller, /Đã gửi giao dịch nhận tiền/);
   await now(buyer, /đã nhận được ảnh/i); await snap(buyer, "8-mua-nhan-anh"); assert.equal(await buyer.isVisible("#check"), false);
-  await buyer.click("#mine"); await now(seller, /Đã xong/); await snap(seller, "9-ban-xong");
+  node.mine(); await now(seller, /Đã xong/); await snap(seller, "9-ban-xong");
   await buyer.reload(); await now(buyer, /đã nhận được ảnh/i); assert.ok(await ink(buyer, "viewer") > 150);
   step("mua bán bằng link: trang tự báo đến lượt ai, bỏ qua lock rác, tải lại trang vẫn làm tiếp được");
 
@@ -138,12 +154,12 @@ try {
   await buyer.goto((await sell()));
   await buyer.reload(); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
   await pickNew(seller);
-  await buyer.click("summary:text('Đổi hạn hoàn tiền')"); await buyer.fill("#refund-blocks", "6");
+  await buyer.click("summary:text('Đổi hạn hoàn tiền')"); await buyer.fill("#refund-blocks", "10");
   await buyer.click("#pay"); await now(buyer, /chờ 1 xác nhận/);
-  await buyer.fill("#mine-count", "5"); await buyer.click("#mine"); await now(buyer, /Đang chờ người bán/);
+  node.mine(5); await now(buyer, /Đang chờ người bán/);
   await seller.locator("#open-other").waitFor({ timeout: 40_000 }); await seller.click("#open-other"); await now(seller, /quá sát hạn/);
   assert.equal(await seller.isVisible("#claim"), false);
-  await buyer.fill("#mine-count", "1"); await buyer.click("#mine"); await now(buyer, /lấy lại tiền ngay/); await snap(buyer, "10-mua-hoan-tien");
+  node.mine(5); await now(buyer, /lấy lại tiền ngay/); await snap(buyer, "10-mua-hoan-tien");
   await buyer.click("#refund"); await now(buyer, /đã lấy lại tiền/i); await now(seller, /đã lấy lại tiền/);
   step("người bán không nhận tiền: người mua được mời lấy lại tiền đúng lúc");
 
@@ -153,14 +169,20 @@ try {
   await seller.click("summary:text('Ngừng bán')"); await seller.click("#unshare"); await now(seller, /không còn trên server/);
   const byHand = await save(buyer, () => buyer.click("#pay"), "lock4.json");
   await buyer.locator("#save-lock").waitFor();
-  await buyer.click("#mine"); await seller.setInputFiles("#lock-file", byHand); await now(seller, /Đến lượt bạn/);
+  node.mine(); await seller.setInputFiles("#lock-file", byHand); await now(seller, /Đến lượt bạn/);
   await seller.click("#claim"); await now(buyer, /đã nhận được ảnh/i);
   step("server không còn giữ lần bán: người mua được nhắc gửi lock.json và vẫn xong giao dịch");
+
+  // Giao dịch của mạng đã bỏ (từ bản cũ) không được làm hỏng trang, và không bị xóa
+  await seller.evaluate(() => { const all = JSON.parse(localStorage.getItem("zkcp.sales")); all.unshift({ ...all[0], offer: { ...all[0].offer, network: "mạng-cũ", h: "00".repeat(32) } }); localStorage.setItem("zkcp.sales", JSON.stringify(all)); });
+  await seller.reload(); await now(seller, /./);
+  assert.equal(await seller.locator("#deals option").count(), 1 + 4);
+  await pickNew(seller); await sell();
+  assert.ok((await seller.evaluate(() => localStorage.getItem("zkcp.sales"))).includes("mạng-cũ"));
+  step("dữ liệu của mạng khác được bỏ qua nhưng vẫn giữ nguyên");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
   server.kill();
-  execFileSync("docker", ["rm", "-f", "-v", NAME], { stdio: "ignore" });
-  rmSync(join(root, ".regtest-test-e2e.json"), { force: true });
   rmSync(dir, { recursive: true });
 }

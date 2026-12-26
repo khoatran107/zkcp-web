@@ -42,10 +42,9 @@ document.addEventListener("change", ({ target }) => {
 
 let working = 0;
 export const busy = () => working > 0;
-function setBusy(change) {                             // không cho đổi giao dịch hay mạng khi một việc đang chạy dở
+function setBusy(change) {                             // không cho đổi giao dịch khi một việc đang chạy dở
   working += change;
   if ($("deals")) $("deals").disabled = busy();
-  if ($("network")) $("network").disabled = busy() || $("network").dataset.fixed === "yes";
   window.onbeforeunload = busy() ? (e) => e.preventDefault() : null;
 }
 // UniSat trả mã 4001 khi người dùng bấm Hủy hoặc đóng cửa sổ ký
@@ -81,13 +80,14 @@ export const pickedText = async (id, label) => new TextDecoder().decode(await pi
 
 /** Danh sách lưu trong localStorage, tra theo h. */
 export function store(slot) {
-  const all = () => JSON.parse(localStorage.getItem(slot)) ?? [], save = (list) => localStorage.setItem(slot, JSON.stringify(list));
+  const raw = () => JSON.parse(localStorage.getItem(slot)) ?? [], save = (list) => localStorage.setItem(slot, JSON.stringify(list));
+  const all = () => raw().filter((x) => Object.hasOwn(NETWORKS, x.offer.network));   // giao dịch của mạng khác: không hiện, nhưng cũng không xóa
   return {
     all,
     get: (h) => all().find((x) => x.offer.h === h) ?? null,
-    put(item) { save([item, ...all().filter((x) => x.offer.h !== item.offer.h)]); return item; },
+    put(item) { save([item, ...raw().filter((x) => x.offer.h !== item.offer.h)]); return item; },
     /** Chỉ sửa vài trường của bản mới nhất, để việc chạy nền không ghi đè lên thứ vừa lưu. */
-    patch(h, changes) { save(all().map((x) => (x.offer.h === h ? { ...x, ...changes } : x))); },
+    patch(h, changes) { save(raw().map((x) => (x.offer.h === h ? { ...x, ...changes } : x))); },
   };
 }
 
@@ -159,7 +159,7 @@ export function autoRefresh(work) {
     } catch (e) { $("updated").textContent = `Chưa cập nhật được, sẽ tự thử lại (${e?.message ?? e})`; }
     finally { running = false; last = Date.now(); }
   }
-  const every = () => (document.body.dataset.network === "regtest" ? 2500 : document.hidden ? 60_000 : 20_000);
+  const every = () => (document.hidden ? 60_000 : 20_000);
   setInterval(() => { if (Date.now() - last > every()) run(); }, 500);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) run(); });
   window.addEventListener("idle", run);
@@ -184,47 +184,25 @@ export class ImageViewer {
 }
 
 
-/** Chọn mạng + kết nối ví. Không cần kết nối trước: việc nào cần ví sẽ tự kết nối. */
-export function walletBar(role) {
-  const select = $("network");
-  for (const [value, n] of Object.entries(NETWORKS)) select.add(new Option(n.label, value));
-  select.value = localStorage.getItem("zkcp.network") in NETWORKS ? localStorage.getItem("zkcp.network") : "testnet4";
+/** Kết nối ví. Không cần kết nối trước: việc nào cần ví sẽ tự kết nối. */
+export function walletBar() {
   let wallet = null;
   const reset = () => {
     wallet = null;
-    localStorage.setItem("zkcp.network", select.value);
-    document.body.dataset.network = select.value;
     $("copy-address").hidden = true; $("connect").hidden = false;
     status("wallet-status", "");
   };
-  select.addEventListener("change", reset);
   reset();
-  /** Mạng do giao dịch quyết định thì người dùng không cần (và không được) chọn nữa. */
-  const use = (net) => {
-    select.dataset.fixed = net ? "yes" : "no";
-    select.disabled = !!net || busy();
-    if (net && net !== select.value) { select.value = net; reset(); }
-  };
-  const get = async (net = select.value) => {
-    if (net !== select.value) { select.value = net; reset(); }
-    wallet ??= await connect(net, role);
+  const get = async () => {
+    wallet ??= await connect();
     status("wallet-status", `${wallet.name}: ${wallet.address}`, "good");
     $("wallet-status").dataset.value = wallet.address;
     $("copy-address").hidden = false; $("connect").hidden = true;
     return wallet;
   };
   action("connect", "wallet-status", async () => { wallet = null; await get(); });
-  window.unisat?.on?.("accountsChanged", () => { if (select.value !== "regtest") reset(); });
-  return { get, use, get network() { return select.value; } };
-}
-
-/** Công cụ chỉ có trên regtest: không ai đào block ở đó nên phải tự bấm. */
-export function mineTool(chain) {
-  action("mine", "mine-status", async () => {
-    const n = Number($("mine-count").value);
-    await chain("regtest").mine(n);
-    status("mine-status", `Đã đào ${n} block.`, "good");
-  });
+  window.unisat?.on?.("accountsChanged", reset);
+  return { get };
 }
 
 /** Chạy prove/verify trong Web Worker để trang không bị đứng. */

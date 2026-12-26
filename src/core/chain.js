@@ -1,13 +1,13 @@
-// Đọc blockchain và gửi giao dịch. Server regtest của ta trả lời theo cùng kiểu API Esplora.
+// Đọc blockchain và gửi giao dịch qua API công khai kiểu Esplora.
 import { NETWORKS } from "./htlc.js";
 
-export function chain(name, base = "") {
-  const roots = NETWORKS[name].apis.map((x) => (x.startsWith("/") ? base + x : x));
+export function chain(name) {
+  const roots = NETWORKS[name].apis;
   async function call(path, body) {
     let res;
     for (const root of roots) {                        // không kết nối được thì thử máy chủ kế tiếp
       try {
-        res = await fetch(root + path, { signal: AbortSignal.timeout(name === "regtest" ? 300_000 : 15_000),
+        res = await fetch(root + path, { signal: AbortSignal.timeout(15_000),
           ...(body === undefined ? {} : { method: "POST", body, headers: { "Content-Type": "text/plain" } }) });
         break;
       } catch { /* thử tiếp */ }
@@ -21,10 +21,6 @@ export function chain(name, base = "") {
   return {
     tip: async () => Number(await call("/blocks/tip/height")),
     broadcast: (hex) => call("/tx", hex),
-    pay: (address, sat) => call("/pay", JSON.stringify({ address, sat })),   // chỉ có trên regtest
-    mine: (blocks) => call("/mine", JSON.stringify({ blocks })),             // chỉ có trên regtest
-    newAddress: () => call("/new-address", ""),                              // chỉ có trên regtest
-    testAccept: async (hex) => JSON.parse(await call("/test-accept", hex)),  // chỉ có trên regtest
     /** Tình trạng của HTLC: UTXO nạp vào, và giao dịch đã tiêu nó (nếu có). */
     async htlcState(address, minSat) {
       const [txs, tip] = await Promise.all([json(`/address/${address}/txs`), this.tip()]);

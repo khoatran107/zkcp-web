@@ -22,7 +22,8 @@
 </section>
 
 <section class="wallet">
-  <div class="row"><label>Mạng <select id="network"></select></label><button id="connect">Kết nối ví</button><button id="copy-address" data-copy="wallet-status" hidden>Chép địa chỉ ví</button></div>
+  <p class="note">Mạng Bitcoin Testnet4, cần ví UniSat. Coin ở đây chỉ để thử, không có giá trị.</p>
+  <div class="row"><button id="connect">Kết nối ví</button><button id="copy-address" data-copy="wallet-status" hidden>Chép địa chỉ ví</button></div>
   <p id="wallet-status" class="status"></p>
 </section>
 
@@ -98,12 +99,6 @@
   </section>
 </div>
 
-<section class="regtest">
-  <h2>Công cụ thử nghiệm</h2>
-  <p class="note">Regtest là mạng Bitcoin riêng trên máy này, không tự đào block. Bấm nút để giả lập thời gian trôi qua.</p>
-  <div class="row"><label>Số block <input id="mine-count" type="number" min="1" max="200" value="1"></label><button id="mine">Đào block</button></div>
-  <p id="mine-status" class="status"></p>
-</section>
 </main>
 </body>
 </html>

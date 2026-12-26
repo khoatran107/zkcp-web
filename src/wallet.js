@@ -1,13 +1,9 @@
-// Ví của người dùng. Testnet4: UniSat. Regtest: ví giả lập có cùng các hàm, để cả hai mạng đi qua cùng một đường code.
-import { secp256k1 } from "@noble/curves/secp256k1.js";
-import { fromHex, toHex } from "./core/bytes.js";
-import { chain } from "./core/chain.js";
-import { signPsbt } from "./core/devwallet.js";
+// Ví của người dùng: extension UniSat, mạng Testnet4.
 import { checkPubkey } from "./core/htlc.js";
 
 const CHAIN = "BITCOIN_TESTNET4";
 
-async function unisat() {
+export async function connect() {
   for (let i = 0; !window.unisat && i < 10; i++) await new Promise((r) => setTimeout(r, 100));   // extension nạp hơi trễ
   const u = window.unisat;
   if (!u) throw new Error("Không thấy UniSat. Hãy cài extension UniSat rồi tải lại trang.");
@@ -33,23 +29,3 @@ async function unisat() {
     async pay(to, sat, feeRate) { await same(pubkey); return u.sendBitcoin(to, sat, { feeRate }); },
   };
 }
-
-async function devWallet(role) {
-  const slot = `zkcp.devwallet.${role}`, net = chain("regtest");
-  let saved = JSON.parse(localStorage.getItem(slot));
-  if (!saved) {
-    saved = { priv: toHex(secp256k1.utils.randomSecretKey()), address: await net.newAddress() };
-    localStorage.setItem(slot, JSON.stringify(saved));
-  }
-  const pubkey = toHex(secp256k1.getPublicKey(fromHex(saved.priv), true));
-  return {
-    name: "Ví giả lập", address: saved.address, pubkey,
-    async sign(psbt, publicKey) {
-      if (publicKey !== pubkey) throw new Error("Ví giả lập này không giữ khóa của HTLC");
-      return signPsbt(psbt, saved.priv);
-    },
-    pay: (to, sat) => net.pay(to, sat),
-  };
-}
-
-export const connect = (net, role) => (net === "regtest" ? devWallet(role) : unisat());

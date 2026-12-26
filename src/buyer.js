@@ -7,10 +7,10 @@ import { NETWORKS, extractKey, finishSpend, planSpend } from "./core/htlc.js";
 import { fromPbm } from "./core/image.js";
 import { bitmapToPng } from "./picture.js";
 import { buyerProgress, waitText } from "./core/progress.js";
-import { $, ImageViewer, action, autoRefresh, busy, download, downloadJson, explorerUrl, forgetTurn, mineTool, pickedFile, pickedText, prover, revealProgress, review, sats, showPicker, showProgress, status, store, walletBar } from "./ui.js";
+import { $, ImageViewer, action, autoRefresh, busy, download, downloadJson, explorerUrl, forgetTurn, pickedFile, pickedText, prover, revealProgress, review, sats, showPicker, showProgress, status, store, walletBar } from "./ui.js";
 import { fetchOffer, fetchPi, idFromHash, idFromLink, sendLock } from "./transfer.js";
 
-const wallet = walletBar("buyer"), deals = store("zkcp.deals"), viewer = new ImageViewer("viewer");
+const wallet = walletBar(), deals = store("zkcp.deals"), viewer = new ImageViewer("viewer");
 let current = null;                                    // h của giao dịch đang xem; chỉ có sau khi pi đã được kiểm tra
 let chainState = null;                                 // tình trạng HTLC của giao dịch đang xem
 let incoming = null;                                   // offer chưa kiểm tra: { offer, id?, pi? }, không có id nếu đến từ file
@@ -34,7 +34,6 @@ async function openLink() {
 function receive(next) {
   incoming = next;
   checkCode();
-  wallet.use(next?.offer.network);
   render();
 }
 window.addEventListener("hashchange", openLink);
@@ -103,7 +102,7 @@ async function deliverLock(h) {
 action("pay", "pay-status", async () => {
   const h = current, { offer } = deals.get(h), net = chain(offer.network), { claimMargin } = NETWORKS[offer.network];
   status("pay-status", "Đang kết nối ví...");
-  const w = await wallet.get(offer.network);
+  const w = await wallet.get();
   let { lock } = deals.get(h);
   if (lock) {                                          // lần trước đã chuẩn bị nhưng chưa trả tiền
     const state = await net.htlcState(lock.address, offer.priceSat);
@@ -151,7 +150,7 @@ const refresh = autoRefresh(async () => {
 });
 action("check", "result-status", () => { chainState = null; });   // "idle" sau đó sẽ gọi refresh
 action("refund", "result-status", async () => {
-  const h = current, { offer, lock } = deals.get(h), { funding } = buyerProgress(deals.get(h), chainState), net = chain(offer.network), w = await wallet.get(offer.network);
+  const h = current, { offer, lock } = deals.get(h), { funding } = buyerProgress(deals.get(h), chainState), net = chain(offer.network), w = await wallet.get();
   const plan = planSpend({ kind: "refund", terms: termsOf(offer, lock), utxo: funding.utxo, destination: w.address, feeRate: Number($("refund-fee").value) });
   status("result-status", `Đang chờ bạn duyệt trong ${w.name}...`);
   const txid = await net.broadcast(finishSpend(plan, await w.sign(plan.psbt, plan.pubkey)));
@@ -170,7 +169,7 @@ function render() {
     showProgress(incoming ? { step: 2, turn: "me", text: "Nhập mã ảnh bạn muốn mua, rồi bấm Kiểm tra ảnh. Bước này chưa tốn tiền." }
       : { step: 1, turn: "me", text: "Mở link người bán gửi cho bạn." });
     $("verify-box").hidden = !incoming; $("open-box").hidden = !!incoming?.id;   // đến từ file thì còn cần chọn pi.bin
-    if (incoming) review("offer-review", [["Giá", sats(incoming.offer.priceSat)], ["Mạng", NETWORKS[incoming.offer.network].label]]);
+    if (incoming) review("offer-review", [["Giá", sats(incoming.offer.priceSat)]]);
     return showPicker(deals.all(), null, "+ Mua ảnh khác");
   }
   const { offer, lock } = deal, p = buyerProgress(deal, chainState), net = offer.network;
@@ -188,8 +187,8 @@ function render() {
   $("pay-box").hidden = p.code !== "pay";
   $("pay").textContent = `Khóa ${sats(offer.priceSat)}`;
   $("refund-blocks").disabled = !!lock;
-  review("pay-review", [["Bạn khóa", `${sats(offer.priceSat)}, cộng phí mạng`], ["Mạng", NETWORKS[net].label],
-    ["Nếu người bán không giao", `Lấy lại được tiền sau ${waitText(net, Number($("refund-blocks").value) || 0)}`]]);
+  review("pay-review", [["Bạn khóa", `${sats(offer.priceSat)}, cộng phí mạng`],
+    ["Nếu người bán không giao", `Lấy lại được tiền sau ${waitText(Number($("refund-blocks").value) || 0)}`]]);
   $("lock-box").hidden = !deal.payTxid || !!deal.lockSent || !["sent", "confirming", "waiting"].includes(p.code);
   $("lock-note").textContent = deal.dealId ? "Chưa gửi được qua server, trang đang tự thử lại. Nếu vẫn thấy mục này, hãy tự gửi file cho người bán: họ cần nó để nhận tiền."
     : "Người bán cần file này để nhận tiền và giao chìa khóa mở ảnh. Hãy gửi file lock.json vừa tải xuống cho họ.";
@@ -207,7 +206,6 @@ function show(h) {
   if (h !== current) for (const id of ["pay-status", "result-status", "verify-status", "link-status"]) status(id, "");
   current = deal ? h : null; chainState = null; incoming = null;
   forgetTurn();
-  wallet.use(deal?.offer.network);
   if (deal) $("refund-blocks").value = NETWORKS[deal.offer.network].refundBlocks;
   render();
 }
@@ -218,7 +216,6 @@ $("deals").addEventListener("change", () => {
   show(deal?.offer.h ?? null);
   refresh();
 });
-mineTool(chain);
 
 if (idFromHash()) openLink();
 else { show(deals.all().find((x) => x.lock && !x.closed)?.offer.h ?? null); refresh(); }

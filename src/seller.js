@@ -7,10 +7,11 @@ import { fromPbm, toPbm } from "./core/image.js";
 import { sellerProgress, waitText } from "./core/progress.js";
 import { Paint } from "./paint.js";
 import { bitmapToPng, fileToBitmap } from "./picture.js";
-import { $, ImageViewer, action, autoRefresh, busy, download, downloadJson, explorerUrl, forgetTurn, mineTool, pickedText, prover, revealProgress, review, sats, showPicker, showProgress, status, store, walletBar } from "./ui.js";
+import { $, ImageViewer, action, autoRefresh, busy, download, downloadJson, explorerUrl, forgetTurn, pickedText, prover, revealProgress, review, sats, showPicker, showProgress, status, store, walletBar } from "./ui.js";
 import { dealIdOf, fetchLocks, linkOf, newToken, removeDeal, uploadDeal } from "./transfer.js";
 
-const wallet = walletBar("seller"), sales = store("zkcp.sales"), paint = new Paint(), picture = new ImageViewer("sold-image");
+const wallet = walletBar(), sales = store("zkcp.sales"), paint = new Paint(), picture = new ImageViewer("sold-image");
+const NETWORK = "testnet4";
 let current = null;                                    // h của lần bán đang xem, null = đang tạo lần bán mới
 let found = null;                                      // [{ lock, state }] đọc từ blockchain cho lần bán đang xem
 let latest = null;                                     // pi (36 MB) quá lớn cho localStorage nên chỉ giữ trong trang
@@ -18,14 +19,14 @@ let latest = null;                                     // pi (36 MB) quá lớn 
 // ---------- Tạo lần bán ----------
 async function create() {
   if (!paint.bitmap.bits.some((b) => b)) throw new Error("Bảng vẽ đang trống. Hãy vẽ hoặc mở một ảnh trước.");
-  const priceSat = checkPrice(Number($("price").value)), net = wallet.network;
+  const priceSat = checkPrice(Number($("price").value));
   status("prove-status", "Đang kết nối ví...");
   const w = await wallet.get(), m = toPbm(paint.bitmap), k = keygen(), d = hashFile(m), h = hashKey(k), c = encrypt(k, m);
   try {
     const pi = await prover("prove", [m, k, d, h, c], (x) => {
       $("progress").hidden = false; $("progress").value = x; status("prove-status", `Đang mã hóa và tạo bằng chứng: ${Math.round(100 * x)}%`);
     });
-    const offer = makeOffer({ net, d, h, c, claimPubkey: w.pubkey, priceSat, pi });
+    const offer = makeOffer({ net: NETWORK, d, h, c, claimPubkey: w.pubkey, priceSat, pi });
     sales.put({ offer, k: toHex(k), m: toHex(m), at: Date.now(), address: w.address });   // lưu k trước khi đưa offer cho ai
     latest = { h: offer.h, pi };
     status("prove-status", "");
@@ -158,14 +159,13 @@ function renderClaim(sale, best) {
       if ($("claim-status").dataset.from === "plan") status("claim-status", "");
     } catch (e) { status("claim-status", e.message, "bad"); $("claim-status").dataset.from = "plan"; }
   }
-  const { network: net } = sale.offer;
-  rows.push(["Hạn nhận", `Trong ${waitText(net, best.lock.refundHeight - NETWORKS[net].claimMargin - best.state.tip)} nữa. Quá hạn thì người mua lấy lại được tiền.`]);
+  rows.push(["Hạn nhận", `Trong ${waitText(best.lock.refundHeight - NETWORKS[sale.offer.network].claimMargin - best.state.tip)} nữa. Quá hạn thì người mua lấy lại được tiền.`]);
   review("claim-review", rows);
 }
 action("claim", "claim-status", async () => {
   const h = current, { offer, k, address } = sales.get(h), { best } = sellerProgress(sales.get(h), found), net = chain(offer.network);
   delete $("claim-status").dataset.from;
-  const w = await wallet.get(offer.network), spend = plan(best, address ?? w.address);   // đúng địa chỉ đã hiện cho người bán
+  const w = await wallet.get(), spend = plan(best, address ?? w.address);   // đúng địa chỉ đã hiện cho người bán
   status("claim-status", `Đang chờ bạn duyệt trong ${w.name}...`);
   const signed = await w.sign(spend.psbt, spend.pubkey);
   // Người dùng có thể để cửa sổ ký mở rất lâu: kiểm tra lại ngay trước khi để lộ k
@@ -225,13 +225,11 @@ function show(h) {
   if (h !== current) for (const id of ["share-status", "claim-status", "lock-status", "remove-status"]) status(id, "");
   current = sale ? h : null; found = null;
   if ($("other").dataset.h === current) $("other").hidden = true;
-  wallet.use(sale?.offer.network);
   forgetTurn();
   if (sale) picture.show(fromPbm(fromHex(sale.m)));
   render();
 }
 $("deals").addEventListener("change", () => { show($("deals").value || null); refresh(); });
-mineTool(chain);
 
 show(sales.all().find((s) => !s.closed)?.offer.h ?? null);
 refresh();

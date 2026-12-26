@@ -63,6 +63,6 @@ test("người mua: từ lúc kiểm tra xong tới lúc nhận ảnh hoặc l�
   is(on(state(201, paid(9, byKey(0)))), "claimed", 4, "me");
   is(on(null, { ...deal, image: "00" }), "received", 5, "done");
   assert.match(on(state(100, paid(1))).text, /khoảng 17 giờ/);
-  assert.equal(waitText("regtest", 5), "5 block");
-  assert.equal(waitText("testnet4", 4320), "khoảng 30 ngày");
+  assert.equal(waitText(2), "chưa tới 1 giờ");
+  assert.equal(waitText(4320), "khoảng 30 ngày");
 });

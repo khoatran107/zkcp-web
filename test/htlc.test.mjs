@@ -1,70 +1,62 @@
-// Chạy HTLC trên một node regtest thật, riêng cho test (tự xóa sau khi xong).
+// HTLC trên blockchain Testnet4 giả. Kiểm tra với Bitcoin Core thật nằm ở nhánh `regtest`.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { rmSync } from "node:fs";
-import test, { after, before } from "node:test";
+import test from "node:test";
 import { fromHex, toHex } from "../src/core/bytes.js";
 import { chain } from "../src/core/chain.js";
 import { encrypt, hashFile, hashKey, keygen } from "../src/core/cipher.js";
 import { claimProblems, makeLock, makeOffer, readLock, readOffer, termsOf } from "../src/core/deal.js";
 import { extractKey, finishSpend, planSpend } from "../src/core/htlc.js";
 import { Bitmap, toPbm } from "../src/core/image.js";
-import { newKey, signAsUnisat, signAsDevWallet } from "./signers.mjs";
+import { fakeChain } from "./fake-chain.mjs";
+import { addressOf, newKey, signAnyway, signAsUnisat } from "./signers.mjs";
 
-const NAME = "zkcp-regtest-test", PORT = 5199, root = new URL("..", import.meta.url).pathname;
-let server;
-before(async () => {
-  server = spawn("node", ["server.mjs"], { cwd: root, stdio: ["ignore", "pipe", "inherit"],
-    env: { ...process.env, PORT, REGTEST_NAME: NAME, REGTEST_RPC_PORT: "18599", REGTEST_SECRET: ".regtest-test.json" } });
-  await new Promise((r) => server.stdout.once("data", r));
-});
-after(() => {
-  server.kill();
-  execFileSync("docker", ["rm", "-f", "-v", NAME], { stdio: "ignore" });
-  rmSync(root + ".regtest-test.json", { force: true });
-});
-
-const net = chain("regtest", `http://127.0.0.1:${PORT}`), PRICE = 100_000;
+const node = fakeChain(), net = chain("testnet4"), PRICE = 100_000, destination = addressOf(newKey());
+node.install();
 async function deal() {
   const m = toPbm(new Bitmap()), k = keygen(), claim = newKey(), refund = newKey();
-  const offer = readOffer(JSON.stringify(makeOffer({ net: "regtest", d: hashFile(m), h: hashKey(k), c: encrypt(k, m),
+  const offer = readOffer(JSON.stringify(makeOffer({ net: "testnet4", d: hashFile(m), h: hashKey(k), c: encrypt(k, m),
     claimPubkey: claim.pub, priceSat: PRICE, pi: new Uint8Array(1) })));
-  const lock = makeLock(offer, refund.pub, (await net.tip()) + 8);
+  const lock = makeLock(offer, refund.pub, (await net.tip()) + 12);
   return { k, claim, refund, offer, lock, terms: termsOf(offer, lock) };
 }
 const state = (x) => net.htlcState(x.lock.address, PRICE);
 
 test("claim: node từ chối khi sai bí mật hoặc sai khóa, chấp nhận khi đúng, người mua đọc được k", async () => {
-  const x = await deal(), destination = await net.newAddress();
+  const x = await deal();
   assert.match(claimProblems(x.offer, x.lock, await state(x))[0], /Chưa thấy/);
-  await net.pay(x.lock.address, PRICE - 1);            // nạp thiếu thì không tính
+  node.pay(x.lock.address, PRICE - 1);            // nạp thiếu thì không tính
   assert.equal((await state(x)).fundings.length, 0);
-  await net.pay(x.lock.address, PRICE);
+  node.pay(x.lock.address, PRICE);
   assert.match(claimProblems(x.offer, x.lock, await state(x))[0], /chưa được xác nhận/);
-  await net.mine(1);
+  node.mine(1);
   let s = await state(x);
   assert.deepEqual(claimProblems(x.offer, x.lock, s), []);
   const plan = planSpend({ kind: "claim", terms: x.terms, utxo: s.fundings[0].utxo, destination, feeRate: 2 });
   assert.ok(!plan.psbt.includes(toHex(x.k)), "PSBT gửi cho ví không được chứa k");
 
-  // Cùng một PSBT, ký bằng thư viện UniSat dùng (bitcoinjs-lib) và bằng ví giả lập
+  // Ký bằng đúng thư viện UniSat dùng (bitcoinjs-lib)
   const signed = signAsUnisat(plan.psbt, x.claim), good = finishSpend(plan, signed, x.k);
-  const { allowed } = await net.testAccept(finishSpend(plan, signAsDevWallet(plan.psbt, x.claim), x.k));
-  assert.equal(allowed, true);
 
   assert.throws(() => finishSpend(plan, signed, keygen()), /SHA256/);
   assert.throws(() => finishSpend(plan, plan.psbt, x.k), /không trả về chữ ký/);
   const other = planSpend({ kind: "claim", terms: x.terms, utxo: s.fundings[0].utxo, destination, feeRate: 3 });
   assert.throws(() => finishSpend(plan, signAsUnisat(other.psbt, x.claim), x.k), /không khớp/);
   assert.throws(() => planSpend({ kind: "claim", terms: x.terms, utxo: s.fundings[0].utxo, feeRate: 2,
-    destination: "tb1qynatuh0cvprwnc3uzscm0rwzytx4e6rygdu2fa" }), /không hợp lệ/);
+    destination: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" }), /không hợp lệ/);
   const wrongK = x.k.slice(); wrongK[0] ^= 1;
   await assert.rejects(net.broadcast(good.replace(toHex(x.k), toHex(wrongK))), /OP_EQUALVERIFY/);
+
+  // Người khác thấy k cũng không lấy được tiền, và không đổi được nơi nhận
+  const thief = newKey(), stolen = finishSpend({ ...plan, pubkey: thief.pub }, signAnyway(plan.psbt, thief), x.k);
+  await assert.rejects(net.broadcast(stolen), /CHECK\(MULTI\)SIG/);
+  const output = toHex(plan.tx.getOutput(0).script), moved = good.replace(output, output.slice(0, -2) + (output.endsWith("00") ? "01" : "00"));
+  assert.notEqual(moved, good);
+  await assert.rejects(net.broadcast(moved), /CHECK\(MULTI\)SIG/);
 
   assert.equal(await net.broadcast(good), plan.txid);
   s = await state(x);                                  // k đọc được ngay từ mempool
   assert.deepEqual(extractKey(s.fundings[0].spend.witness, x.offer.h), x.k);
-  await net.mine(1);
+  node.mine(1);
   s = await state(x);
   assert.equal(s.fundings[0].spend.confirmations, 1);
   assert.deepEqual(extractKey(s.fundings[0].spend.witness, x.offer.h), x.k);
@@ -72,17 +64,17 @@ test("claim: node từ chối khi sai bí mật hoặc sai khóa, chấp nhận 
 });
 
 test("refund: bị từ chối trước hạn, được nhận sau hạn; người bán được cảnh báo khi gần hạn", async () => {
-  const x = await deal(), destination = await net.newAddress();
-  await net.pay(x.lock.address, PRICE);
-  await net.mine(1);
+  const x = await deal();
+  node.pay(x.lock.address, PRICE);
+  node.mine(1);
   const { utxo } = (await state(x)).fundings[0];
   const plan = planSpend({ kind: "refund", terms: x.terms, utxo, destination, feeRate: 1 });
   const refund = finishSpend(plan, signAsUnisat(plan.psbt, x.refund));
   await assert.rejects(net.broadcast(refund), /non-final/);
-  await net.mine(x.lock.refundHeight - (await net.tip()));
+  node.mine(x.lock.refundHeight - node.tip);
   assert.match(claimProblems(x.offer, x.lock, await state(x))[0], /hạn refund/);
   assert.equal(await net.broadcast(refund), plan.txid);
-  await net.mine(1);
+  node.mine(1);
   const { spend } = (await state(x)).fundings[0];
   assert.equal(spend.txid, plan.txid);
   assert.equal(extractKey(spend.witness, x.offer.h), null);

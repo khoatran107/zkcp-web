@@ -1,6 +1,6 @@
 # ZKCP web: mua bán ảnh 88x88 bằng Bitcoin HTLC, ký bằng UniSat
 
-Bản demo để học, chỉ chạy trên testnet4 và regtest.
+Bản demo để học, chỉ chạy trên Bitcoin Testnet4 với ví UniSat. Bản chạy trên regtest (node riêng, không cần ví hay coin) nằm ở nhánh `regtest`.
 
 ## Chạy
 
@@ -8,7 +8,6 @@ Bản demo để học, chỉ chạy trên testnet4 và regtest.
     npm start          # http://127.0.0.1:5173
 
 Mở từ máy khác: `ssh -L 5173:127.0.0.1:5173 vm`, rồi vào http://127.0.0.1:5173 trên trình duyệt có UniSat.
-Regtest cần Docker; lần gọi đầu tiên tự tạo container `zkcp-regtest` (xóa: `docker rm -f -v zkcp-regtest`).
 
 ## Quy trình
 
@@ -25,7 +24,6 @@ Regtest cần Docker; lần gọi đầu tiên tự tạo container `zkcp-regtes
 - PSBT gửi cho UniSat không chứa k. App nhận chữ ký về, tự kiểm tra, rồi mới ghép k.
 - Dữ liệu (k, ảnh, lock) nằm trong localStorage. Xóa dữ liệu trình duyệt trước khi claim là mất k.
 - Testnet4 đọc và gửi giao dịch qua blockstream.info, dự phòng là mempool.space (sửa ở `NETWORKS` trong `htlc.js`).
-- Regtest dùng ví giả lập vì UniSat không có mạng này.
 
 ## Kho tạm
 
@@ -36,19 +34,22 @@ Server giữ file trong `data/deals/` (đổi bằng `DATA_DIR`) để hai bên 
 - k, ảnh gốc và khóa ví không bao giờ được tải lên. Kho tạm hỏng hoặc sửa file thì chỉ làm chậm giao dịch; lock được lưu cả ở máy hai bên. Nhưng server này cũng phục vụ mã của trang, nên vẫn phải tin người chạy nó (hoặc tự chạy bản của mình).
 - d phải lấy từ nguồn khác với link: offer chỉ chứng minh ảnh khớp với d ghi trong chính nó.
 
-Khi đưa lên mạng công khai: đặt sau reverse proxy có HTTPS (giữ nguyên header `Host`, cho phép body 48 MB), chạy với `REGTEST=0 TRUST_PROXY=1`.
+Khi đưa lên mạng công khai: đặt sau reverse proxy có HTTPS (giữ nguyên header `Host`, cho phép body 48 MB), chạy với `TRUST_PROXY=1`.
 
 ## Mã nguồn
 
-- `server.mjs`: phục vụ trang, API kho tạm, cầu nối regtest. `storage.mjs`: lưu file, hạn dùng, giới hạn
+- `server.mjs`: phục vụ trang, API kho tạm. `storage.mjs`: lưu file, hạn dùng, giới hạn
 - `src/core/`: `field` (Poseidon), `cipher`, `zkboo` (prove/verify), `htlc` (script, PSBT), `deal` (offer/lock), `chain` (đọc blockchain), `progress` (đang ở bước nào, đến lượt ai)
 - `src/`: `paint`, `seller`, `buyer`, `wallet` (UniSat), `ui` (khung xem 88x88), `transfer` (gửi file qua kho tạm), `picture` (đổi PNG, JPG sang 88x88 và ngược lại), `worker`
 
 ## Test
 
-    npm test              # lõi mật mã, gian lận, kho tạm, HTLC trên node regtest thật
+    npm test              # lõi mật mã, gian lận, kho tạm, HTLC
     npm run test:python   # Python kiểm tra pi của JS và ngược lại
-    npm run test:e2e      # cả quy trình trên Chromium
+    npm run test:e2e      # cả quy trình trên Chromium, với ví UniSat giả
     node test/unisat.mjs <thư mục extension UniSat đã giải nén>
+
+Các test này dùng một blockchain Testnet4 giả (`test/fake-chain.mjs`): có thông dịch script và kiểm tra chữ ký, nhưng không phải Bitcoin Core.
+Sửa `htlc.js` hoặc `deal.js` thì nên chạy thêm test ở nhánh `regtest`: ở đó HTLC chạy trên node thật.
 
 Test UniSat dùng extension thật để ký, nhưng tự trả lời thay API của server UniSat vì server chặn trình duyệt tự động.
