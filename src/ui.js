@@ -117,13 +117,13 @@ export function review(id, rows) {
   }));
 }
 
-/** Khung xem ảnh 90x90 điểm: ảnh 88x88 nằm giữa, chừa viền 1 điểm mỗi bên. */
+/** Khung xem ảnh 88x88 điểm, vừa khít ảnh. */
 export class ImageViewer {
-  static SIZE = 90;
+  static SIZE = 88;
   constructor(id) { this.canvas = $(id); this.canvas.width = this.canvas.height = ImageViewer.SIZE; this.show(null); }
   show(bitmap) {
     const S = ImageViewer.SIZE, ctx = this.canvas.getContext("2d"), pixels = ctx.createImageData(S, S);
-    if (bitmap && (bitmap.width > S || bitmap.height > S)) throw new Error("Ảnh lớn hơn khung 90x90");
+    if (bitmap && (bitmap.width > S || bitmap.height > S)) throw new Error("Ảnh lớn hơn khung 88x88");
     const left = bitmap ? (S - bitmap.width) >> 1 : 0, top = bitmap ? (S - bitmap.height) >> 1 : 0;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const bx = x - left, by = y - top, inside = bitmap && bx >= 0 && by >= 0 && bx < bitmap.width && by < bitmap.height;

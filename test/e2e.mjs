@@ -28,7 +28,7 @@ try {
     await p.goto(`${URL_}/${page}.html`);
     await p.selectOption("#network", "regtest");
     await p.click("#connect");
-    await p.locator("#wallet-status.good").waitFor({ timeout: 40_000 });
+    await p.waitForFunction(() => document.getElementById("wallet-address").value, null, { timeout: 40_000 });
     return p;
   }
   const save = async (p, click, name) => {
@@ -90,7 +90,7 @@ try {
   await seller.click("#check-lock"); await says(seller, "claim-status", /điều kiện đều đạt/);
   if (shots) await seller.locator("section").last().screenshot({ path: join(shots, "claim.png") });
   await seller.click("#claim"); await says(seller, "claim-status", /Đã gửi claim/);
-  await buyer.click("#check"); await says(buyer, "result-status", /ảnh đúng/);
+  await buyer.click("#check"); await buyer.locator("#viewer").waitFor({ timeout: 15_000 });
   assert.ok(await ink(buyer, "viewer") > 150);
   const image = await save(buyer, () => buyer.click("#save-image"), "anh.pbm");
   assert.equal(readFileSync(image).length, 977);

@@ -28,7 +28,7 @@ Regtest cần Docker; lần gọi đầu tiên tự tạo container `zkcp-regtes
 ## Mã nguồn
 
 - `src/core/`: `field` (Poseidon), `cipher`, `zkboo` (prove/verify), `htlc` (script, PSBT), `deal` (offer/lock), `chain` (đọc blockchain)
-- `src/`: `paint`, `seller`, `buyer`, `wallet` (UniSat), `ui` (khung xem 90x90), `worker`
+- `src/`: `paint`, `seller`, `buyer`, `wallet` (UniSat), `ui` (khung xem 88x88), `worker`
 
 ## Test
 
