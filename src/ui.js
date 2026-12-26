@@ -1,6 +1,7 @@
 // Phần dùng chung của hai trang.
 
 import { NETWORKS } from "./core/htlc.js";
+import { STEPS } from "./core/progress.js";
 import { connect } from "./wallet.js";
 
 export const $ = (id) => document.getElementById(id);
@@ -23,32 +24,40 @@ export async function copyText(value) {
   }
 }
 
-function enableReadonlyCopy() {
-  document.querySelectorAll("input[readonly], textarea[readonly]").forEach((element) => {
-    element.title = "Bấm để sao chép";
-    element.style.cursor = "copy";
-    element.addEventListener("click", async (event) => {
-      event.preventDefault();
-      element.focus();
-      try {
-        await copyText(element.value);
-        element.classList.remove("copied");
-        void element.offsetWidth;
-        element.classList.add("copied");
-        setTimeout(() => element.classList.remove("copied"), 500);
-      } catch {}
-    });
-  });
+// Nút <button data-copy="id"> chép nội dung của phần tử id
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-copy]");
+  if (!button) return;
+  const from = $(button.dataset.copy), label = (button.dataset.label ??= button.textContent);
+  try { await copyText(from.dataset.value ?? from.value ?? from.textContent); button.textContent = "Đã chép"; }
+  catch { button.textContent = "Không chép được"; }
+  setTimeout(() => { button.textContent = label; }, 1500);
+});
+
+// Nút chọn file tự làm (nút của trình duyệt hiện chữ theo ngôn ngữ máy): ghi tên file đã chọn ra bên cạnh
+document.addEventListener("change", ({ target }) => {
+  const name = target.type === "file" && document.querySelector(`.file-name[data-for="${target.id}"]`);
+  if (name && target.files[0]) name.textContent = target.files[0].name;
+});
+
+let working = 0;
+export const busy = () => working > 0;
+function setBusy(change) {                             // không cho đổi giao dịch hay mạng khi một việc đang chạy dở
+  working += change;
+  if ($("deals")) $("deals").disabled = busy();
+  if ($("network")) $("network").disabled = busy() || $("network").dataset.fixed === "yes";
+  window.onbeforeunload = busy() ? (e) => e.preventDefault() : null;
 }
-enableReadonlyCopy();
+// UniSat trả mã 4001 khi người dùng bấm Hủy hoặc đóng cửa sổ ký
+const explain = (e) => (e?.code === 4001 ? "Bạn đã hủy trong ví, chưa có gì thay đổi. Bấm lại khi sẵn sàng." : e?.message ?? String(e));
 
 /** Gắn việc cho nút: khóa nút khi đang chạy, hiện lỗi vào ô trạng thái. */
 export function action(button, statusId, work) {
   $(button).addEventListener("click", async () => {
-    $(button).disabled = true;
+    $(button).disabled = true; setBusy(1);
     try { await work(); }
-    catch (e) { status(statusId, e?.message ?? String(e), "bad"); }
-    finally { $(button).disabled = false; }
+    catch (e) { status(statusId, explain(e), "bad"); }
+    finally { $(button).disabled = false; setBusy(-1); if (!busy()) window.dispatchEvent(new Event("idle")); }
   });
 }
 
@@ -59,35 +68,8 @@ export function download(name, data, type = "application/octet-stream") {
 }
 export const downloadJson = (name, x) => download(name, JSON.stringify(x, null, 2), "application/json");
 
-export function showJson(title, value) {
-  const dialog = $("json-dialog"), heading = $("json-title"), body = $("json-body");
-  if (!dialog || !heading || !body) return;
-  heading.textContent = title;
-  body.value = JSON.stringify(value, null, 2);
-  dialog.showModal();
-}
-
-export function showJsonText(title, text) {
-  let value;
-  try { value = JSON.parse(text); } catch { value = text; }
-  showJson(title, value);
-}
-
-export function formatJsonText(text) {
-  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
-}
-
 export function explorerUrl(net, kind, value) {
-  if (net !== "testnet4" || !value) return null;
-  const path = kind === "address" ? "address" : "tx";
-  return `https://mempool.space/testnet4/${path}/${encodeURIComponent(value)}`;
-}
-
-export function setExplorer(id, net, kind, value) {
-  const link = $(id), url = explorerUrl(net, kind, value);
-  if (!link) return;
-  if (url) { link.href = url; link.hidden = false; }
-  else { link.removeAttribute("href"); link.hidden = true; }
+  return net === "testnet4" && value ? `https://mempool.space/testnet4/${kind}/${encodeURIComponent(value)}` : null;
 }
 
 export async function pickedFile(id, label) {
@@ -99,22 +81,89 @@ export const pickedText = async (id, label) => new TextDecoder().decode(await pi
 
 /** Danh sách lưu trong localStorage, tra theo h. */
 export function store(slot) {
-  const all = () => JSON.parse(localStorage.getItem(slot)) ?? [];
+  const all = () => JSON.parse(localStorage.getItem(slot)) ?? [], save = (list) => localStorage.setItem(slot, JSON.stringify(list));
   return {
     all,
-    put(item) {
-      localStorage.setItem(slot, JSON.stringify([item, ...all().filter((x) => x.offer.h !== item.offer.h)]));
-      return item;
-    },
+    get: (h) => all().find((x) => x.offer.h === h) ?? null,
+    put(item) { save([item, ...all().filter((x) => x.offer.h !== item.offer.h)]); return item; },
+    /** Chỉ sửa vài trường của bản mới nhất, để việc chạy nền không ghi đè lên thứ vừa lưu. */
+    patch(h, changes) { save(all().map((x) => (x.offer.h === h ? { ...x, ...changes } : x))); },
   };
 }
 
+/** Bảng tên - giá trị. Mỗi dòng là [tên, giá trị, link?]. */
 export function review(id, rows) {
-  $(id).replaceChildren(...rows.flatMap(([name, value]) => {
+  $(id).replaceChildren(...rows.flatMap(([name, value, href]) => {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
-    dt.textContent = name; dd.textContent = value;
+    dt.textContent = name;
+    if (href) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener"; a.textContent = value; dd.append(a); }
+    else dd.textContent = value;
     return [dt, dd];
   }));
+}
+
+// Chờ xác nhận hay chờ người kia có thể mất hàng giờ: cho phép báo khi người dùng đang ở tab khác
+const canNotify = () => "Notification" in window && window.isSecureContext;
+$("notify")?.addEventListener("click", async () => { await Notification.requestPermission(); $("notify").hidden = true; });
+let lastTurn = null;
+function notify(p) {
+  const waiting = !["me", "done", "stopped"].includes(p.turn), news = lastTurn !== null && lastTurn !== p.turn && !waiting;
+  lastTurn = p.turn;
+  $("notify").hidden = !(waiting && canNotify() && Notification.permission === "default");
+  if (!news || !document.hidden || !canNotify() || Notification.permission !== "granted") return;
+  try { const n = new Notification("ZKCP", { body: p.text }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* trình duyệt trên Android không cho tạo kiểu này */ }
+}
+/** Gọi khi đổi sang giao dịch khác, để lần hiển thị đầu tiên không bị coi là tin mới. */
+export const forgetTurn = () => { lastTurn = null; };
+/** Sau khi một bước hoàn tất, màn hình đổi hẳn: đưa thanh tiến độ vào tầm mắt nếu nó đang khuất. */
+export const revealProgress = () => $("progress-box").scrollIntoView({ block: "nearest" });
+
+/** Thanh bốn bước và câu "đến lượt ai" ở đầu trang. */
+export function showProgress(p) {
+  const badge = { me: "Đến lượt bạn", seller: "Đang chờ người bán", buyer: "Đang chờ người mua", chain: "Đang chờ mạng Bitcoin", done: "Đã xong", stopped: "Đã dừng" }[p.turn];
+  const key = JSON.stringify([p.step, p.turn, p.text]);
+  if ($("now").dataset.key === key) return;            // không vẽ lại khi không đổi, để trình đọc màn hình khỏi đọc lặp
+  $("now").dataset.key = key;
+  notify(p);
+  $("steps").replaceChildren(...STEPS.map((text, i) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    li.className = i + 1 < p.step ? "past" : i + 1 > p.step ? "" : p.turn === "stopped" ? "halted" : "current";
+    if (i + 1 === p.step) li.setAttribute("aria-current", "step");
+    return li;
+  }));
+  const b = document.createElement("strong");
+  b.textContent = badge; b.className = `badge ${p.turn}`;
+  $("now").replaceChildren(b, ` ${p.text}`);
+  document.title = `${p.turn === "me" ? "● " : ""}${badge} · ZKCP`;
+}
+
+/** Danh sách giao dịch đã lưu trên máy này. */
+export function showPicker(items, selected, fresh) {
+  $("picker").hidden = !items.length;
+  $("deals").replaceChildren(new Option(fresh, ""), ...items.map((x) => new Option([sats(x.offer.priceSat),
+    x.at && new Date(x.at).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), x.label ?? `h ${short(x.offer.h)}`]
+    .filter(Boolean).join(" · "), x.offer.h)));
+  $("deals").value = selected ?? "";
+}
+
+/** Chạy `work` đều đặn (thưa hơn khi ở tab khác), và ngay khi một việc vừa xong. work trả về false nếu không có gì để cập nhật. */
+export function autoRefresh(work) {
+  let running = false, last = 0;
+  async function run() {
+    if (running || busy()) return;
+    running = true;
+    try {
+      if (await work() === false) $("updated").textContent = "";
+      else $("updated").textContent = `Tự cập nhật. Lần cuối: ${new Date().toLocaleTimeString("vi-VN")}`;
+    } catch (e) { $("updated").textContent = `Chưa cập nhật được, sẽ tự thử lại (${e?.message ?? e})`; }
+    finally { running = false; last = Date.now(); }
+  }
+  const every = () => (document.body.dataset.network === "regtest" ? 2500 : document.hidden ? 60_000 : 20_000);
+  setInterval(() => { if (Date.now() - last > every()) run(); }, 500);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) run(); });
+  window.addEventListener("idle", run);
+  return run;
 }
 
 /** Khung xem ảnh 88x88 điểm, vừa khít ảnh. */
@@ -135,7 +184,7 @@ export class ImageViewer {
 }
 
 
-/** Chọn mạng + kết nối ví. */
+/** Chọn mạng + kết nối ví. Không cần kết nối trước: việc nào cần ví sẽ tự kết nối. */
 export function walletBar(role) {
   const select = $("network");
   for (const [value, n] of Object.entries(NETWORKS)) select.add(new Option(n.label, value));
@@ -143,22 +192,39 @@ export function walletBar(role) {
   let wallet = null;
   const reset = () => {
     wallet = null;
-    $("wallet-address").value = "";
     localStorage.setItem("zkcp.network", select.value);
     document.body.dataset.network = select.value;
+    $("copy-address").hidden = true; $("connect").hidden = false;
     status("wallet-status", "");
   };
   select.addEventListener("change", reset);
   reset();
+  /** Mạng do giao dịch quyết định thì người dùng không cần (và không được) chọn nữa. */
+  const use = (net) => {
+    select.dataset.fixed = net ? "yes" : "no";
+    select.disabled = !!net || busy();
+    if (net && net !== select.value) { select.value = net; reset(); }
+  };
   const get = async (net = select.value) => {
     if (net !== select.value) { select.value = net; reset(); }
     wallet ??= await connect(net, role);
-    $("wallet-address").value = wallet.address;
+    status("wallet-status", `${wallet.name}: ${wallet.address}`, "good");
+    $("wallet-status").dataset.value = wallet.address;
+    $("copy-address").hidden = false; $("connect").hidden = true;
     return wallet;
   };
   action("connect", "wallet-status", async () => { wallet = null; await get(); });
   window.unisat?.on?.("accountsChanged", () => { if (select.value !== "regtest") reset(); });
-  return { get, get network() { return select.value; } };
+  return { get, use, get network() { return select.value; } };
+}
+
+/** Công cụ chỉ có trên regtest: không ai đào block ở đó nên phải tự bấm. */
+export function mineTool(chain) {
+  action("mine", "mine-status", async () => {
+    const n = Number($("mine-count").value);
+    await chain("regtest").mine(n);
+    status("mine-status", `Đã đào ${n} block.`, "good");
+  });
 }
 
 /** Chạy prove/verify trong Web Worker để trang không bị đứng. */

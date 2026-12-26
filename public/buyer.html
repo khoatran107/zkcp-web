@@ -1,8 +1,94 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Người mua · ZKCP</title><link rel="stylesheet" href="/style.css"><script type="module" src="/dist/buyer.js"></script></head><body><header><a class="brand" href="/" aria-label="Về trang chủ">ZKCP</a><nav><a href="/seller.html">Người bán</a><a href="/buyer.html">Người mua</a></nav></header><main>
-<h1>Người mua</h1><section><h2>Ví</h2><div class="row"><label>Mạng <select id="network"></select></label><button id="connect">Kết nối ví</button></div><div class="copy-field"><label class="grow">Địa chỉ ví <input id="wallet-address" readonly></label></div><p id="wallet-status" class="status"></p></section>
-<section><h2>1. Kiểm tra pi</h2><p class="note">Mở link của người bán để tự nhận offer và pi, hoặc chọn hai file họ gửi.</p><p id="link-status" class="status"></p><div class="row"><label>offer.json <input id="offer-file" type="file" accept=".json"></label><label>pi.bin <input id="pi-file" type="file" accept=".bin"></label></div><div class="copy-field"><label class="grow">d trong offer <input id="offer-d" readonly></label></div><label class="wide">d của ảnh bạn muốn mua (lấy từ nguồn bạn tin, đừng chép từ offer) <input id="trusted-d" spellcheck="false"></label><div class="row"><button id="verify" class="main">Kiểm tra</button><button id="show-offer-json">Xem offer.json</button></div><progress id="progress" max="1" value="0"></progress><p id="verify-status" class="status"></p><label class="wide">Hoặc mở lại <select id="deals"></select></label></section>
-<fieldset id="lock-section" disabled><section><h2>2. Khóa tiền theo h</h2><dl id="lock-review"></dl><div class="row"><label>Hạn refund (block) <input id="refund-blocks" type="number"></label><label>Phí (sat/vB) <input id="fee-rate" type="number" min="1" max="500" value="2"></label></div><div class="row"><button id="make-lock" class="main">Tạo HTLC</button><button id="save-lock" hidden>Tải lock.json</button><button id="pay" class="main" hidden>Trả tiền bằng ví</button><a id="buyer-htlc-link" class="button" target="_blank" rel="noopener" hidden>Xem HTLC trên explorer</a></div><pre id="lock-json-preview" class="json-preview"></pre><p id="lock-status" class="status"></p></section></fieldset>
-<fieldset id="result-section" disabled><section><h2>3. Đọc k và giải mã</h2><div class="row"><button id="check" class="main">Kiểm tra blockchain</button><a id="buyer-redeem-link" class="button" target="_blank" rel="noopener" hidden>Xem redeem trên explorer</a><button id="refund" hidden>Ký và refund</button><span class="regtest"><input id="mine-count" type="number" min="1" max="200" value="1" aria-label="Số block"><button id="mine">Đào block</button></span></div><p id="result-status" class="status"></p><div id="key-box" hidden><label class="wide">k <input id="key-value" readonly></label><canvas id="viewer" class="viewer big" hidden></canvas><button id="save-image" hidden>Tải ảnh .pbm</button></div></section></fieldset>
-<dialog id="json-dialog"><h2 id="json-title"></h2><textarea id="json-body" readonly rows="18"></textarea><form method="dialog"><button>Đóng</button></form></dialog>
-</main></body></html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mua ảnh · ZKCP</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/dist/buyer.js"></script>
+</head>
+<body>
+<header><a class="brand" href="/" aria-label="Về trang chủ">ZKCP</a><nav><a href="/seller.html">Bán ảnh</a><a href="/buyer.html" aria-current="page">Mua ảnh</a></nav></header>
+<main>
+<h1>Mua ảnh</h1>
+
+<div id="picker" class="row" hidden><label class="grow">Giao dịch đang xem <select id="deals"></select></label></div>
+
+<section id="progress-box">
+  <ol id="steps" class="steps"></ol>
+  <p id="now" class="now" role="status"></p>
+  <div class="row small"><span id="updated" class="note"></span><button id="notify" hidden>Báo tôi khi tới lượt</button><button id="check" hidden>Kiểm tra lại ngay</button></div>
+</section>
+
+<div id="check-box" class="stack">
+  <section id="open-box">
+    <h2>Mở link của người bán</h2>
+    <div class="copy-field"><label class="grow">Link <input id="link" spellcheck="false" placeholder="https://.../buyer.html#..."></label><button id="open-link" class="main">Mở</button></div>
+    <p id="link-status" class="status"></p>
+    <details id="files-box"><summary>Người bán gửi file thay vì link?</summary>
+      <div class="stack"><div class="row files"><label class="button file">Chọn offer.json<input id="offer-file" type="file" accept=".json"></label><span class="note file-name" data-for="offer-file">Chưa chọn</span></div><div class="row files"><label class="button file">Chọn pi.bin<input id="pi-file" type="file" accept=".bin"></label><span class="note file-name" data-for="pi-file">Chưa chọn</span></div></div>
+    </details>
+  </section>
+  <section id="verify-box" hidden>
+    <h2>Kiểm tra ảnh trước khi trả tiền</h2>
+    <dl id="offer-review"></dl>
+    <label class="wide">Mã ảnh bạn muốn mua <input id="trusted-d" spellcheck="false" autocomplete="off" aria-describedby="d-help"></label>
+    <p id="d-check" class="status" role="status"></p>
+    <p id="d-help" class="note">Lấy mã này ở nơi bạn tin được, đừng lấy từ cùng chỗ gửi link. Nhờ nó, trang chắc chắn được rằng ảnh đã mã hóa đúng là ảnh bạn muốn.</p>
+    <div class="row"><button id="verify" class="main">Kiểm tra ảnh</button><button id="other-link">Mở link khác</button></div>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <p id="verify-status" class="status"></p>
+  </section>
+</div>
+
+<div id="deal-box" class="stack" hidden>
+  <section id="image-box" hidden>
+    <h2>Ảnh của bạn</h2>
+    <canvas id="viewer" class="viewer big" aria-label="Ảnh đã mua"></canvas>
+    <button id="save-image" class="main">Tải ảnh về máy</button>
+  </section>
+
+  <section id="pay-box" hidden>
+    <h2>Khóa tiền</h2>
+    <dl id="pay-review"></dl>
+    <p class="note">Tiền chưa đến tay người bán ngay. Nó được khóa trên Bitcoin: họ chỉ lấy được khi giao chìa khóa mở ảnh, còn nếu không thì bạn lấy lại được.</p>
+    <button id="pay" class="main">Khóa tiền</button>
+    <p id="pay-status" class="status"></p>
+    <details><summary>Đổi hạn hoàn tiền hoặc phí mạng</summary>
+      <div class="row"><label>Lấy lại được tiền sau (block) <input id="refund-blocks" type="number"></label><label>Phí (sat/vB) <input id="fee-rate" type="number" min="1" max="500" value="2"></label></div>
+    </details>
+  </section>
+
+  <section id="lock-box" hidden>
+    <h2>Gửi lock.json cho người bán</h2>
+    <p id="lock-note"></p>
+    <button id="save-lock" class="main">Tải lock.json</button>
+  </section>
+
+  <section id="refund-box" hidden>
+    <h2>Lấy lại tiền</h2>
+    <div class="row"><button id="refund" class="main">Lấy lại tiền</button><label>Phí (sat/vB) <input id="refund-fee" type="number" min="1" max="500" value="2"></label></div>
+  </section>
+  <p id="result-status" class="status"></p>
+
+  <section>
+    <p id="keep-note" class="note">Giao dịch này được lưu trong trình duyệt này. Bạn có thể đóng trang rồi mở lại sau, nhưng đừng xóa dữ liệu trình duyệt trước khi xong.</p>
+    <details><summary>Chi tiết kỹ thuật</summary>
+      <div class="stack"><dl id="tech"></dl><pre id="offer-json" class="json-preview"></pre><pre id="lock-json" class="json-preview" hidden></pre><button id="save-pbm" hidden>Tải ảnh gốc .pbm (để tự kiểm tra với d)</button></div>
+    </details>
+  </section>
+</div>
+
+<section class="wallet">
+  <div class="row"><label>Mạng <select id="network"></select></label><button id="connect">Kết nối ví</button><button id="copy-address" data-copy="wallet-status" hidden>Chép địa chỉ ví</button></div>
+  <p id="wallet-status" class="status"></p>
+</section>
+
+<section class="regtest">
+  <h2>Công cụ thử nghiệm</h2>
+  <p class="note">Regtest là mạng Bitcoin riêng trên máy này, không tự đào block. Bấm nút để giả lập thời gian trôi qua.</p>
+  <div class="row"><label>Số block <input id="mine-count" type="number" min="1" max="200" value="1"></label><button id="mine">Đào block</button></div>
+  <p id="mine-status" class="status"></p>
+</section>
+</main>
+</body>
+</html>

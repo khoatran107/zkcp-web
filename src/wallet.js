@@ -28,6 +28,8 @@ async function unisat() {
       await same(publicKey);
       return u.signPsbt(psbt, { autoFinalized: false, toSignInputs: [{ index: 0, publicKey }] });
     },
+    /** Không đọc được số dư thì trả về undefined, để ví tự báo khi trả tiền. */
+    async balance() { try { return (await u.getBalance()).total; } catch { return undefined; } },
     async pay(to, sat, feeRate) { await same(pubkey); return u.sendBitcoin(to, sat, { feeRate }); },
   };
 }

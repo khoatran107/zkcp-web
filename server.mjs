@@ -39,8 +39,11 @@ async function dealsApi(req, res, path, send) {
   if (!["POST new", "PUT pi", "POST locks"].includes(route)) throw fail("Không có API này", 404);
   writes(ipOf(req));
   if (route === "POST new") return json(201, { id: deals.create(await readBody(req, LIMITS.offerBytes), token) });
-  if (route === "PUT pi") await deals.putPi(id, token, Number(req.headers["content-length"]), req);
-  else deals.addLock(id, await readBody(req, LIMITS.lockBytes));
+  if (route === "PUT pi") {
+    await deals.putPi(id, token, Number(req.headers["content-length"]), req);
+    return json(201, { expiresAt: Date.now() + LIMITS.piTtl });
+  }
+  deals.addLock(id, await readBody(req, LIMITS.lockBytes));
   return json(201, {});
 }
 

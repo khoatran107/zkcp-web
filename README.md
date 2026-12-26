@@ -14,12 +14,14 @@ Regtest cần Docker; lần gọi đầu tiên tự tạo container `zkcp-regtes
 
 | Bước | Ai | Việc | Ký bằng |
 |---|---|---|---|
-| 1 | Bán | Vẽ ảnh, tạo k, c, h, d, pi. Tải lên và gửi link (hoặc gửi `offer.json` và `pi.bin`). Công bố d qua kênh khác | |
-| 2 | Mua | Mở link, nhập d, kiểm tra pi, tạo HTLC (lock tự gửi qua server), trả tiền | UniSat `sendBitcoin` |
-| 3 | Bán | Chọn lần bán đã chia sẻ (hoặc nhập `lock.json`), app kiểm tra HTLC, claim bằng k | UniSat `signPsbt` |
-| 4 | Mua | Đọc k trên blockchain, giải mã, xem ảnh. Nếu quá hạn thì refund | UniSat `signPsbt` |
+| 1 | Bán | Vẽ ảnh, đặt giá, bấm "Tạo link bán" (tạo k, c, h, d, pi rồi tải lên). Gửi link, và công bố mã ảnh (d) ở kênh khác | |
+| 2 | Mua | Mở link, nhập mã ảnh, kiểm tra pi, bấm "Khóa tiền" (tạo HTLC, gửi lock cho người bán, rồi trả tiền) | UniSat `sendBitcoin` |
+| 3 | Bán | Trang tự báo khi tiền đã vào HTLC và đủ điều kiện. Bấm "Nhận tiền" (claim bằng k) | UniSat `signPsbt` |
+| 4 | Mua | Trang tự đọc k trên blockchain rồi mở ảnh. Nếu quá hạn thì hiện nút "Lấy lại tiền" (refund) | UniSat `signPsbt` |
 
 - `m` là file PBM (P4) 977 byte. `d = Poseidon(m)`, `h = SHA256(k)`, `c = m + keystream(k)`, giống `zkcp_poseidon_demo.py`.
+- Hai trang dùng chung một thanh bốn bước, luôn ghi rõ đến lượt ai, và tự cập nhật từ blockchain (`src/core/progress.js`). Đóng trang rồi mở lại thì làm tiếp từ chỗ cũ.
+- Không dùng server cũng được: người bán chọn "Chỉ tạo file" và gửi `offer.json`, `pi.bin`; người mua gửi lại `lock.json`.
 - PSBT gửi cho UniSat không chứa k. App nhận chữ ký về, tự kiểm tra, rồi mới ghép k.
 - Dữ liệu (k, ảnh, lock) nằm trong localStorage. Xóa dữ liệu trình duyệt trước khi claim là mất k.
 - Testnet4 đọc và gửi giao dịch qua blockstream.info, dự phòng là mempool.space (sửa ở `NETWORKS` trong `htlc.js`).
@@ -39,8 +41,8 @@ Khi đưa lên mạng công khai: đặt sau reverse proxy có HTTPS (giữ nguy
 ## Mã nguồn
 
 - `server.mjs`: phục vụ trang, API kho tạm, cầu nối regtest. `storage.mjs`: lưu file, hạn dùng, giới hạn
-- `src/core/`: `field` (Poseidon), `cipher`, `zkboo` (prove/verify), `htlc` (script, PSBT), `deal` (offer/lock), `chain` (đọc blockchain)
-- `src/`: `paint`, `seller`, `buyer`, `wallet` (UniSat), `ui` (khung xem 88x88), `transfer` (gửi file qua kho tạm), `worker`
+- `src/core/`: `field` (Poseidon), `cipher`, `zkboo` (prove/verify), `htlc` (script, PSBT), `deal` (offer/lock), `chain` (đọc blockchain), `progress` (đang ở bước nào, đến lượt ai)
+- `src/`: `paint`, `seller`, `buyer`, `wallet` (UniSat), `ui` (khung xem 88x88), `transfer` (gửi file qua kho tạm), `picture` (đổi PNG, JPG sang 88x88 và ngược lại), `worker`
 
 ## Test
 

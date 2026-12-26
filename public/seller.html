@@ -1,8 +1,109 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Người bán · ZKCP</title><link rel="stylesheet" href="/style.css"><script type="module" src="/dist/seller.js"></script></head><body><header><a class="brand" href="/" aria-label="Về trang chủ">ZKCP</a><nav><a href="/seller.html">Người bán</a><a href="/buyer.html">Người mua</a></nav></header><main>
-<h1>Người bán</h1><section><h2>Ví</h2><div class="row"><label>Mạng <select id="network"></select></label><button id="connect">Kết nối ví</button></div><div class="copy-field"><label class="grow">Địa chỉ ví <input id="wallet-address" readonly></label></div><p id="wallet-status" class="status"></p></section>
-<section><h2>1. Vẽ ảnh</h2><div class="row"><label>Công cụ <select id="tool"><option value="pen">Bút</option><option value="eraser">Tẩy</option><option value="fill">Đổ màu</option></select></label><label>Cỡ nét <input id="size" type="range" min="1" max="8" value="2"></label><button id="undo">Hoàn tác</button><button id="invert">Đảo màu</button><button id="clear">Xóa hết</button></div><canvas id="paint" aria-label="Bảng vẽ 88x88"></canvas><div class="row"><label>Chọn ảnh PBM 88×88 <input id="image-file" type="file" accept=".pbm"></label><button id="save-image">Tải ảnh .pbm</button></div><p class="note">Ảnh tự lưu trong trình duyệt này.</p></section>
-<section><h2>2. Mã hóa và chứng minh</h2><div class="row"><label>Giá (sat) <input id="price" type="number" min="1000" value="10000"></label><button id="prove" class="main">Mã hóa và tạo pi</button></div><progress id="progress" max="1" value="0"></progress><p id="prove-status" class="status"></p><div id="outputs" hidden><div class="row"><button id="share" class="main">Tải lên và tạo link</button></div><div id="link-box" class="copy-field" hidden><label class="grow">Link gửi cho người mua <input id="share-link" readonly></label></div><p class="note">Server giữ pi 1 ngày. Hãy báo d cho người mua qua một kênh khác với link. Không dùng server thì tải file rồi tự gửi:</p><div class="row"><button id="save-offer">Tải offer.json</button><button id="show-offer-json">Xem offer.json</button><button id="save-pi">Tải pi.bin (36 MB)</button></div><div class="copy-field"><label class="grow">d <input id="d-value" readonly></label></div></div></section>
-<section><h2>3. Claim tiền bằng k</h2><div class="row"><label>Lần bán đã chia sẻ bằng link <select id="shared"></select></label><button id="unshare" hidden>Xóa khỏi server</button></div><p id="shared-status" class="status"></p><div class="row"><label>Hoặc chọn lock.json của người mua <input id="lock-file" type="file" accept=".json"></label></div><pre id="lock-json-preview" class="json-preview"></pre><div class="row"><label class="grow">Nhận tiền về địa chỉ <input id="destination" placeholder="Mặc định: địa chỉ của ví"></label><label>Phí (sat/vB) <input id="fee-rate" type="number" min="1" max="500" value="2"></label></div><div class="row"><button id="check-lock">Kiểm tra HTLC</button><a id="seller-htlc-link" class="button" target="_blank" rel="noopener" hidden>Xem HTLC trên explorer</a><button id="mine" class="regtest">Đào 1 block</button></div><dl id="claim-review"></dl><p id="claim-status" class="status"></p><button id="claim" class="main" hidden>Ký và claim</button></section>
-<dialog id="json-dialog"><h2 id="json-title"></h2><textarea id="json-body" readonly rows="18"></textarea><form method="dialog"><button>Đóng</button></form></dialog><a id="seller-redeem-link" class="button explorer" target="_blank" rel="noopener" hidden>Xem claim trên explorer</a>
-</main></body></html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bán ảnh · ZKCP</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/dist/seller.js"></script>
+</head>
+<body>
+<header><a class="brand" href="/" aria-label="Về trang chủ">ZKCP</a><nav><a href="/seller.html" aria-current="page">Bán ảnh</a><a href="/buyer.html">Mua ảnh</a></nav></header>
+<main>
+<h1>Bán ảnh</h1>
+
+<div id="picker" class="row" hidden><label class="grow">Giao dịch đang xem <select id="deals"></select></label></div>
+
+<section id="other" hidden><div class="row small"><span>Một lần bán khác của bạn vừa có người mua.</span><button id="open-other">Xem</button></div></section>
+
+<section id="progress-box">
+  <ol id="steps" class="steps"></ol>
+  <p id="now" class="now" role="status"></p>
+  <div class="row small"><span id="updated" class="note"></span><button id="notify" hidden>Báo tôi khi tới lượt</button><button id="check" hidden>Kiểm tra lại ngay</button></div>
+</section>
+
+<section class="wallet">
+  <div class="row"><label>Mạng <select id="network"></select></label><button id="connect">Kết nối ví</button><button id="copy-address" data-copy="wallet-status" hidden>Chép địa chỉ ví</button></div>
+  <p id="wallet-status" class="status"></p>
+</section>
+
+<div id="new-sale" class="stack">
+  <section>
+    <h2>Chọn ảnh</h2>
+    <div class="row"><label>Công cụ <select id="tool"><option value="pen">Bút</option><option value="eraser">Tẩy</option><option value="fill">Đổ màu</option></select></label><label>Cỡ nét <input id="size" type="range" min="1" max="8" value="2"></label><button id="undo">Hoàn tác</button><button id="invert">Đảo màu</button><button id="clear">Xóa hết</button></div>
+    <canvas id="paint" aria-label="Bảng vẽ 88x88"></canvas>
+    <div class="row"><label class="button file">Mở ảnh từ máy<input id="image-file" type="file" accept="image/*,.pbm"></label><button id="save-image">Tải ảnh về máy</button></div>
+    <p class="note">Ảnh PNG, JPG được tự đổi sang trắng đen 88×88. Người mua nhận đúng ảnh bạn thấy trong khung.</p>
+    <p id="image-status" class="status"></p>
+  </section>
+  <section>
+    <h2>Đặt giá và tạo link</h2>
+    <div class="row"><label>Giá (sat) <input id="price" type="number" min="1000" value="10000"></label><button id="prove" class="main">Tạo link bán</button></div>
+    <p id="price-note" class="note"></p>
+    <p class="note">Ảnh được mã hóa ngay trên máy bạn. Chỉ bản đã mã hóa và bằng chứng (khoảng 36 MB) được tải lên.</p>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <p id="prove-status" class="status"></p>
+    <details><summary>Không muốn tải lên server?</summary>
+      <div class="stack"><p class="note">Bạn sẽ nhận hai file để tự gửi, và người mua phải gửi lại cho bạn một file. Cách này nhiều bước hơn.</p><button id="prove-files">Chỉ tạo file</button></div>
+    </details>
+  </section>
+</div>
+
+<div id="tracking" class="stack" hidden>
+  <section id="claim-box" hidden>
+    <h2>Nhận tiền</h2>
+    <dl id="claim-review"></dl>
+    <button id="claim" class="main">Nhận tiền</button>
+    <p id="claim-status" class="status"></p>
+    <details><summary>Đổi phí mạng</summary>
+      <div class="row"><label>Phí (sat/vB) <input id="fee-rate" type="number" min="1" max="500" value="2"></label></div>
+    </details>
+  </section>
+
+  <section id="send-box">
+    <h2>Gửi cho người mua</h2>
+    <div id="link-box" class="stack">
+      <div class="copy-field"><label class="grow">1. Link <input id="share-link" readonly></label><button data-copy="share-link">Chép link</button></div>
+      <p id="link-expiry" class="note"></p>
+    </div>
+    <div id="file-box" class="stack">
+      <div class="row"><button id="save-offer">Tải offer.json</button><button id="save-pi">Tải pi.bin (36 MB)</button></div>
+      <p id="file-note" class="note"></p>
+    </div>
+    <div class="copy-field"><label class="grow">2. Mã ảnh <input id="d-value" readonly></label><button data-copy="d-value">Chép mã ảnh</button></div>
+    <p class="note">Mã ảnh giúp người mua biết chắc đây là ảnh họ muốn. Hãy công bố mã ở nơi họ tin được, đừng gửi chung một chỗ với link.</p>
+  </section>
+
+  <section id="retry-box">
+    <h2 id="retry-title">Tải lên server</h2>
+    <progress id="share-progress" max="1" value="0" hidden></progress>
+    <p id="share-status" class="status"></p>
+    <div class="row"><button id="share" class="main">Tải lên lại</button><button id="resell">Tạo link mới cho ảnh này</button></div>
+  </section>
+
+  <section id="lock-box">
+    <h2>Nhận file từ người mua</h2>
+    <div class="row"><label class="button file">Chọn lock.json<input id="lock-file" type="file" accept=".json"></label><span class="note file-name" data-for="lock-file">Người mua gửi file này cho bạn</span></div>
+    <p id="lock-status" class="status"></p>
+  </section>
+
+  <section>
+    <div class="row sold"><canvas id="sold-image" class="viewer" aria-label="Ảnh đang bán"></canvas><p id="sold-note" class="note"></p></div>
+    <details><summary>Chi tiết kỹ thuật</summary>
+      <div class="stack"><dl id="tech"></dl><pre id="offer-json" class="json-preview"></pre><pre id="lock-json" class="json-preview" hidden></pre></div>
+    </details>
+    <details id="remove-box"><summary>Ngừng bán và xóa khỏi server</summary>
+      <div class="stack"><p class="note">Xóa file của lần bán này khỏi server. Người mua sẽ không mở được link nữa. Nếu họ đã khóa tiền thì bạn vẫn nhận được.</p><button id="unshare">Xóa khỏi server</button></div>
+    </details>
+    <p id="remove-status" class="status"></p>
+  </section>
+</div>
+
+<section class="regtest">
+  <h2>Công cụ thử nghiệm</h2>
+  <p class="note">Regtest là mạng Bitcoin riêng trên máy này, không tự đào block. Bấm nút để giả lập thời gian trôi qua.</p>
+  <div class="row"><label>Số block <input id="mine-count" type="number" min="1" max="200" value="1"></label><button id="mine">Đào block</button></div>
+  <p id="mine-status" class="status"></p>
+</section>
+</main>
+</body>
+</html>

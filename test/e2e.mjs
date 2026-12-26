@@ -28,7 +28,7 @@ try {
     await p.goto(`${URL_}/${page}.html`);
     await p.selectOption("#network", "regtest");
     await p.click("#connect");
-    await p.waitForFunction(() => document.getElementById("wallet-address").value, null, { timeout: 40_000 });
+    await p.locator("#wallet-status.good").waitFor({ timeout: 40_000 });
     return p;
   }
   const save = async (p, click, name) => {
@@ -43,14 +43,17 @@ try {
   const ink = (p, id) => p.$eval(`#${id}`, (c) => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 0 && v === 0).length);
 
   const seller = await open("seller"), buyer = await open("buyer");
-  const share = async () => {
-    await seller.click("#share"); await says(seller, "prove-status", /Đã tải lên/, 30_000);
+  const now = (p, re, timeout) => says(p, "now", re, timeout);
+  const snap = async (p, name) => { if (shots) await p.screenshot({ path: join(shots, `${name}.png`), fullPage: true }); };
+  const pickNew = (p) => p.selectOption("#deals", "");
+  const sale = () => seller.evaluate(() => JSON.parse(localStorage.getItem("zkcp.sales"))[0]);
+  const sell = async () => {                           // bấm một nút, nhận link
+    await seller.click("#prove"); await now(seller, /Đang tải lên|Hãy gửi link/, 60_000); await now(seller, /Hãy gửi link/, 30_000);
     const link = await seller.inputValue("#share-link");
     assert.match(link, /\/buyer\.html#[0-9a-f]{64}$/);
-    await buyer.goto(link); await says(buyer, "link-status", /Đã nhận offer/);
-    await buyer.fill("#trusted-d", await seller.inputValue("#d-value"));
-    return link.split("#")[1];
+    return link;
   };
+  const check = async () => { await buyer.fill("#trusted-d", (await sale()).offer.d); await buyer.click("#verify"); };
 
   // Vẽ
   const box = await seller.locator("#paint").boundingBox();
@@ -66,86 +69,93 @@ try {
   await seller.waitForFunction((n) => { const c = document.getElementById("paint"); return c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 0 && v === 0).length === n; }, before);
   step("vẽ, đảo màu, hoàn tác, và ảnh còn nguyên sau khi tải lại trang");
 
-  // Bán
-  await seller.click("#prove");
-  await says(seller, "prove-status", /Xong sau/, 60_000);
+  // Lần 1: gửi file bằng tay, không qua server
+  await seller.click("summary:text('Không muốn tải lên')");
+  await seller.click("#prove-files"); await now(seller, /Hãy gửi hai file/, 60_000);
+  assert.equal(await seller.isVisible("#share-link"), false);
   const offer = await save(seller, () => seller.click("#save-offer"), "offer.json"), pi = await save(seller, () => seller.click("#save-pi"), "pi.bin");
-  const k = await seller.evaluate(() => JSON.parse(localStorage.getItem("zkcp.sales"))[0].k);
+  const { k } = await sale();
   assert.ok(!readFileSync(offer, "utf8").includes(k) && !readFileSync(pi).includes(Buffer.from(k, "hex")), "không được lộ k");
-  if (shots) await seller.screenshot({ path: join(shots, "seller.png"), fullPage: true });
-  step(`${await seller.textContent("#prove-status")}`);
-
-  // Mua: pi giả phải bị chặn
-  await buyer.setInputFiles("#offer-file", offer);
-  await buyer.waitForFunction(() => document.getElementById("offer-d").value);
-  assert.equal(await buyer.inputValue("#trusted-d"), "", "d tin cậy không được tự điền từ offer");
-  await buyer.fill("#trusted-d", JSON.parse(readFileSync(offer, "utf8")).d);
-  await buyer.setInputFiles("#pi-file", pi);
+  await now(buyer, /Mở link người bán/); assert.equal(await buyer.isVisible("#verify"), false);
+  await buyer.setInputFiles("#offer-file", offer); await buyer.locator("#verify").waitFor();
+  assert.equal(await buyer.inputValue("#trusted-d"), "", "mã ảnh không được tự điền từ offer");
+  assert.ok(!(await buyer.innerText("main")).includes((await sale()).offer.d), "không được mời người mua chép mã ảnh từ offer");
   const forged = readFileSync(pi); forged[forged.length >> 1] ^= 1; writeFileSync(join(dir, "forged.bin"), forged);
-  await buyer.setInputFiles("#pi-file", join(dir, "forged.bin")); await buyer.click("#verify");
-  await says(buyer, "verify-status", /không phải file đi kèm/);
-  assert.equal(await buyer.isDisabled("#make-lock"), true);
-  await buyer.setInputFiles("#pi-file", pi); await buyer.click("#verify");
-  await says(buyer, "verify-status", /pi ĐÚNG/, 40_000);
-  step("người mua chặn pi bị sửa và chấp nhận pi đúng");
-
-  const lock = await save(buyer, () => buyer.click("#make-lock"), "lock.json");
-  await seller.setInputFiles("#lock-file", lock); await seller.click("#check-lock");
-  await says(seller, "claim-status", /Chưa thấy ai nạp/);
-  await buyer.click("#pay"); await says(buyer, "lock-status", /Đã gửi tiền/);
-  await seller.click("#check-lock"); await says(seller, "claim-status", /chưa được xác nhận/);
+  await buyer.setInputFiles("#pi-file", join(dir, "forged.bin")); await check(); await says(buyer, "verify-status", /không phải của lần bán này/);
+  assert.equal(await buyer.isVisible("#pay"), false);
+  await buyer.setInputFiles("#pi-file", pi); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
+  const lock = await save(buyer, () => buyer.click("#pay"), "lock.json"); await now(buyer, /chờ 1 xác nhận/);
+  assert.equal(await buyer.isVisible("#save-lock"), true);
+  await seller.setInputFiles("#lock-file", lock); await now(seller, /chờ 1 xác nhận/);
   assert.equal(await seller.isVisible("#claim"), false);
-  await seller.click("#mine"); await says(seller, "claim-status", /Đã đào/);
-  await buyer.click("#check"); await says(buyer, "result-status", /chưa claim/);
-  await seller.click("#check-lock"); await says(seller, "claim-status", /điều kiện đều đạt/);
-  if (shots) await seller.locator("section").last().screenshot({ path: join(shots, "claim.png") });
-  await seller.click("#claim"); await says(seller, "claim-status", /Đã gửi claim/);
-  await buyer.click("#check"); await buyer.locator("#viewer").waitFor({ timeout: 15_000 });
+  await seller.click("#mine"); await now(seller, /Đến lượt bạn/); await now(buyer, /Đang chờ người bán/);
+  await seller.click("#claim"); await now(buyer, /đã nhận được ảnh/i);
   assert.ok(await ink(buyer, "viewer") > 150);
-  const image = await save(buyer, () => buyer.click("#save-image"), "anh.pbm");
-  assert.equal(readFileSync(image).length, 977);
-  if (shots) await buyer.screenshot({ path: join(shots, "buyer.png"), fullPage: true });
-  step("khóa tiền, claim, người mua đọc k và nhận đúng ảnh");
+  const png = await save(buyer, () => buyer.click("#save-image"), "anh.png");
+  assert.equal(readFileSync(png).subarray(1, 4).toString(), "PNG");
+  await buyer.click("summary:text('Chi tiết kỹ thuật')");
+  const pbm = readFileSync(await save(buyer, () => buyer.click("#save-pbm"), "anh.pbm"));
+  assert.equal(pbm.toString("hex"), (await sale()).m);
+  await seller.click("#mine"); await now(seller, /Đã xong/);
+  step("gửi file bằng tay: chặn pi bị sửa, khóa tiền, nhận tiền, nhận ảnh");
 
-  // Refund: lần bán thứ hai đi qua link, người bán không claim
-  await seller.click("#prove"); await says(seller, "prove-status", /Đang tạo pi/); await says(seller, "prove-status", /Xong sau/, 60_000);
-  await share();
-  await buyer.click("#verify"); await says(buyer, "verify-status", /Đang kiểm tra/); await says(buyer, "verify-status", /pi ĐÚNG/, 40_000);
-  await buyer.fill("#refund-blocks", "6");
-  await save(buyer, () => buyer.click("#make-lock"), "lock2.json"); await says(buyer, "lock-status", /gửi lock cho người bán/);
-  await buyer.click("#pay"); await says(buyer, "lock-status", /Đã gửi tiền/);
-  await buyer.fill("#mine-count", "6"); await buyer.click("#mine"); await says(buyer, "result-status", /Đã đào/);
-  await seller.click("#check-lock");
-  await says(seller, "claim-status", /Quá gần hạn refund/);
-  await buyer.reload(); await buyer.selectOption("#deals", { index: 1 });     // mở lại từ dữ liệu đã lưu
-  await buyer.click("#check"); await says(buyer, "result-status", /Đã đến hạn/);
-  await buyer.click("#refund"); await says(buyer, "result-status", /Đã gửi refund/);
-  step("người bán không claim: người mua mở lại trang và lấy lại tiền sau hạn");
-
-  // Lần bán thứ ba đi trọn bằng link, có lock rác chen vào, và người bán tải lại trang trước khi claim
-  await seller.click("#prove"); await says(seller, "prove-status", /Đang tạo pi/); await says(seller, "prove-status", /Xong sau/, 60_000);
-  const id = await share();
-  await buyer.fill("#trusted-d", "0".repeat(64)); await buyer.click("#verify"); await says(buyer, "verify-status", /d không trùng/);
-  await buyer.fill("#trusted-d", await seller.inputValue("#d-value"));
-  await buyer.click("#verify"); await says(buyer, "verify-status", /pi ĐÚNG/, 40_000);
-  const lock3 = JSON.parse(readFileSync(await save(buyer, () => buyer.click("#make-lock"), "lock3.json"), "utf8"));
-  await says(buyer, "lock-status", /gửi lock cho người bán/);
-  const { makeLock } = await import("../src/core/deal.js"), sale = await seller.evaluate(() => JSON.parse(localStorage.getItem("zkcp.sales"))[0]);
-  const junk = await fetch(`${URL_}/api/deals/${id}/locks`, { method: "POST", body: JSON.stringify(makeLock(sale.offer, lock3.refundPubkey, 9999)) });
+  // Lần 2: đi trọn bằng link, có lock rác chen vào, hai bên đều tải lại trang giữa chừng
+  await pickNew(seller);
+  const drawn = await seller.evaluate(() => localStorage.getItem("zkcp.paint"));
+  await seller.click("#invert"); await seller.keyboard.press("Control+z"); assert.equal(await seller.evaluate(() => localStorage.getItem("zkcp.paint")), drawn);
+  await seller.click("#clear"); await seller.setInputFiles("#image-file", png);   // PNG đã tải về, mở lại phải ra đúng ảnh cũ
+  await seller.waitForFunction((x) => localStorage.getItem("zkcp.paint") === x, drawn);
+  await seller.setInputFiles("#image-file", { name: "x.png", mimeType: "image/png", buffer: Buffer.from("hỏng") }); await says(seller, "image-status", /Không đọc được/);
+  await snap(seller, "1-ban-tao");
+  const link = await sell(), id = link.split("#")[1];
+  await snap(seller, "2-ban-gui-link");
+  await pickNew(buyer); await snap(buyer, "3-mua-mo-link");
+  await buyer.fill("#link", id); await buyer.click("#open-link"); await says(buyer, "link-status", /Đây là mã ảnh/);
+  await buyer.fill("#link", link); await buyer.click("#open-link"); await buyer.locator("#verify").waitFor();
+  await buyer.fill("#trusted-d", link); await says(buyer, "d-check", /Đây là link/);
+  await buyer.fill("#trusted-d", "0".repeat(64)); await says(buyer, "d-check", /không khớp/);
+  await buyer.click("#verify"); assert.equal(await buyer.isVisible("#pay"), false);
+  await snap(buyer, "4-mua-kiem-tra");
+  await check(); await now(buyer, /khóa tiền để mua/, 40_000);
+  await snap(buyer, "5-mua-khoa-tien");
+  const { makeLock } = await import("../src/core/deal.js"), { newKey } = await import("./signers.mjs");
+  const junk = await fetch(`${URL_}/api/deals/${id}/locks`, { method: "POST", body: JSON.stringify(makeLock((await sale()).offer, newKey().pub, 9999)) });
   assert.equal(junk.status, 201);
-  await buyer.click("#pay"); await says(buyer, "lock-status", /Đã gửi tiền/);
-  await seller.reload(); await seller.click("#connect");
-  await seller.selectOption("#shared", sale.offer.h); await says(seller, "shared-status", /Đã nhận 2 lock/);
-  await seller.click("#mine"); await says(seller, "claim-status", /Đã đào/);
-  await seller.click("#check-lock"); await says(seller, "claim-status", /điều kiện đều đạt/);
-  if (shots) await seller.screenshot({ path: join(shots, "seller-link.png"), fullPage: true });
-  seller.once("dialog", (d) => d.accept());
-  await seller.click("#unshare"); await says(seller, "shared-status", /Đã xóa/);     // claim không cần server còn giữ file
-  await seller.click("#claim"); await says(seller, "claim-status", /Đã gửi claim/);
-  await buyer.click("#check"); await buyer.locator("#viewer").waitFor({ timeout: 15_000 });
-  assert.ok(await ink(buyer, "viewer") > 150);
-  await buyer.reload(); await says(buyer, "link-status", /hết hạn/);
-  step("mua bán trọn vẹn bằng link, bỏ qua lock rác, claim được cả khi đã xóa file trên server");
+  await now(seller, /đang trả tiền/);
+  await buyer.click("#pay"); await now(buyer, /chờ 1 xác nhận/); await now(seller, /chờ 1 xác nhận/);
+  assert.equal(await buyer.isVisible("#save-lock"), false, "lock đã tự gửi thì không bắt người mua gửi file");
+  await buyer.reload(); await now(buyer, /chờ 1 xác nhận/);
+  await buyer.click("#mine"); await now(buyer, /Đang chờ người bán/); await snap(buyer, "6-mua-cho");
+  await seller.reload(); await now(seller, /Đến lượt bạn/); await says(seller, "claim", /Nhận 9\.\d+ sat/); await snap(seller, "7-ban-nhan-tien");
+  await seller.click("#claim"); await now(seller, /Đã gửi giao dịch nhận tiền/);
+  await now(buyer, /đã nhận được ảnh/i); await snap(buyer, "8-mua-nhan-anh"); assert.equal(await buyer.isVisible("#check"), false);
+  await buyer.click("#mine"); await now(seller, /Đã xong/); await snap(seller, "9-ban-xong");
+  await buyer.reload(); await now(buyer, /đã nhận được ảnh/i); assert.ok(await ink(buyer, "viewer") > 150);
+  step("mua bán bằng link: trang tự báo đến lượt ai, bỏ qua lock rác, tải lại trang vẫn làm tiếp được");
+
+  // Lần 3: người bán không nhận tiền. Người bán đang xem lần bán khác thì vẫn được báo có người mua
+  await seller.reload(); await now(seller, /Chọn ảnh/);
+  await buyer.goto((await sell()));
+  await buyer.reload(); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
+  await pickNew(seller);
+  await buyer.click("summary:text('Đổi hạn hoàn tiền')"); await buyer.fill("#refund-blocks", "6");
+  await buyer.click("#pay"); await now(buyer, /chờ 1 xác nhận/);
+  await buyer.fill("#mine-count", "5"); await buyer.click("#mine"); await now(buyer, /Đang chờ người bán/);
+  await seller.locator("#open-other").waitFor({ timeout: 40_000 }); await seller.click("#open-other"); await now(seller, /quá sát hạn/);
+  assert.equal(await seller.isVisible("#claim"), false);
+  await buyer.fill("#mine-count", "1"); await buyer.click("#mine"); await now(buyer, /lấy lại tiền ngay/); await snap(buyer, "10-mua-hoan-tien");
+  await buyer.click("#refund"); await now(buyer, /đã lấy lại tiền/i); await now(seller, /đã lấy lại tiền/);
+  step("người bán không nhận tiền: người mua được mời lấy lại tiền đúng lúc");
+
+  // Ngừng bán, và server hỏng khi đang gửi lock
+  await pickNew(seller); const link4 = await sell();
+  await buyer.goto(link4); await buyer.reload(); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
+  await seller.click("summary:text('Ngừng bán')"); await seller.click("#unshare"); await now(seller, /không còn trên server/);
+  const byHand = await save(buyer, () => buyer.click("#pay"), "lock4.json");
+  await buyer.locator("#save-lock").waitFor();
+  await buyer.click("#mine"); await seller.setInputFiles("#lock-file", byHand); await now(seller, /Đến lượt bạn/);
+  await seller.click("#claim"); await now(buyer, /đã nhận được ảnh/i);
+  step("server không còn giữ lần bán: người mua được nhắc gửi lock.json và vẫn xong giao dịch");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

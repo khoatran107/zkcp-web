@@ -19,15 +19,26 @@ async function call(path, options) {
 export async function uploadDeal(offer, pi, token, onProgress) {
   const id = dealIdOf(offer);
   await call("", { method: "POST", headers: auth(token), body: JSON.stringify(offer) });
-  await new Promise((resolve, reject) => {             // fetch không báo được tiến độ tải lên
+  const { expiresAt } = await new Promise((resolve, reject) => {             // fetch không báo được tiến độ tải lên
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", `/api/deals/${id}/pi`);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (e) => onProgress(e.loaded / e.total);
-    xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(xhr.responseText || `Server báo lỗi ${xhr.status}`)));
+    xhr.onload = () => (xhr.status < 300 ? resolve(JSON.parse(xhr.responseText)) : reject(new Error(xhr.responseText || `Server báo lỗi ${xhr.status}`)));
     xhr.onerror = xhr.onabort = () => reject(new Error("Mất kết nối khi đang tải pi lên. Hãy thử lại."));
     xhr.send(new Blob([pi]));
   });
+  return { id, expiresAt };
+}
+
+/** Người mua dán link vào ô: trả về id, hoặc báo rõ vì sao không dùng được. */
+export function idFromLink(text) {
+  const link = text.trim();
+  if (!link) throw new Error("Hãy dán link người bán gửi cho bạn");
+  if (/^[0-9a-f]{64}$/i.test(link)) throw new Error("Đây là mã ảnh, không phải link. Link có dạng .../buyer.html#...");
+  const id = /\/buyer\.html#([0-9a-f]{64})$/.exec(link)?.[1];
+  if (!id) throw new Error("Link chưa đúng hoặc bị cắt mất một phần. Hãy chép lại cả link.");
+  if (/^https?:/.test(link) && new URL(link).origin !== location.origin) throw new Error("Link này thuộc một trang web khác. Hãy mở thẳng link trong trình duyệt.");
   return id;
 }
 

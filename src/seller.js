@@ -2,158 +2,236 @@ import { fromHex, toHex } from "./core/bytes.js";
 import { chain } from "./core/chain.js";
 import { encrypt, hashFile, hashKey, keygen } from "./core/cipher.js";
 import { checkPrice, claimProblems, makeOffer, readLock, termsOf } from "./core/deal.js";
-import { finishSpend, planSpend } from "./core/htlc.js";
+import { NETWORKS, finishSpend, planSpend } from "./core/htlc.js";
 import { fromPbm, toPbm } from "./core/image.js";
+import { sellerProgress, waitText } from "./core/progress.js";
 import { Paint } from "./paint.js";
-import { $, action, download, downloadJson, formatJsonText, pickedFile, pickedText, prover, review, sats, setExplorer, short, showJson, status, store, walletBar } from "./ui.js";
+import { bitmapToPng, fileToBitmap } from "./picture.js";
+import { $, ImageViewer, action, autoRefresh, busy, download, downloadJson, explorerUrl, forgetTurn, mineTool, pickedText, prover, revealProgress, review, sats, showPicker, showProgress, status, store, walletBar } from "./ui.js";
 import { dealIdOf, fetchLocks, linkOf, newToken, removeDeal, uploadDeal } from "./transfer.js";
 
-const wallet = walletBar("seller"), sales = store("zkcp.sales");
-const paint = new Paint();
-
-// ---------- Mã hóa và chứng minh ----------
+const wallet = walletBar("seller"), sales = store("zkcp.sales"), paint = new Paint(), picture = new ImageViewer("sold-image");
+let current = null;                                    // h của lần bán đang xem, null = đang tạo lần bán mới
+let found = null;                                      // [{ lock, state }] đọc từ blockchain cho lần bán đang xem
 let latest = null;                                     // pi (36 MB) quá lớn cho localStorage nên chỉ giữ trong trang
-action("prove", "prove-status", async () => {
-  const priceSat = checkPrice(Number($("price").value)), net = wallet.network, w = await wallet.get();
-  const m = toPbm(paint.bitmap), k = keygen(), d = hashFile(m), h = hashKey(k), c = encrypt(k, m);
-  const started = performance.now();
-  $("progress").value = 0;
-  const pi = await prover("prove", [m, k, d, h, c], (x) => {
-    $("progress").value = x; status("prove-status", `Đang tạo pi: ${Math.round(100 * x)}%`);
-  });
-  const offer = makeOffer({ net, d, h, c, claimPubkey: w.pubkey, priceSat, pi });
-  sales.put({ offer, k: toHex(k), m: toHex(m) });      // lưu k trước khi đưa offer cho ai
-  latest = { offer, pi };
-  $("link-box").hidden = true;
-  $("d-value").value = offer.d;
-  $("outputs").hidden = false;
-  status("prove-status", `Xong sau ${((performance.now() - started) / 1000).toFixed(1)} giây. Hãy tạo link, hoặc tải cả hai file, rồi gửi cho người mua.`, "good");
-});
-action("save-offer", "prove-status", () => downloadJson("offer.json", latest.offer));
-action("save-pi", "prove-status", () => download("pi.bin", latest.pi));
-action("show-offer-json", "prove-status", () => showJson("offer.json", latest.offer));
-action("save-image", "prove-status", () => download("image.pbm", toPbm(paint.bitmap)));
-$("image-file").addEventListener("change", async () => {
+
+// ---------- Tạo lần bán ----------
+async function create() {
+  if (!paint.bitmap.bits.some((b) => b)) throw new Error("Bảng vẽ đang trống. Hãy vẽ hoặc mở một ảnh trước.");
+  const priceSat = checkPrice(Number($("price").value)), net = wallet.network;
+  status("prove-status", "Đang kết nối ví...");
+  const w = await wallet.get(), m = toPbm(paint.bitmap), k = keygen(), d = hashFile(m), h = hashKey(k), c = encrypt(k, m);
   try {
-    paint.setBitmap(fromPbm(await pickedFile("image-file", "ảnh PBM")));
-    status("prove-status", "", "");
-  } catch (e) { status("prove-status", e?.message ?? String(e), "bad"); }
+    const pi = await prover("prove", [m, k, d, h, c], (x) => {
+      $("progress").hidden = false; $("progress").value = x; status("prove-status", `Đang mã hóa và tạo bằng chứng: ${Math.round(100 * x)}%`);
+    });
+    const offer = makeOffer({ net, d, h, c, claimPubkey: w.pubkey, priceSat, pi });
+    sales.put({ offer, k: toHex(k), m: toHex(m), at: Date.now(), address: w.address });   // lưu k trước khi đưa offer cho ai
+    latest = { h: offer.h, pi };
+    status("prove-status", "");
+    return offer.h;
+  } finally { $("progress").hidden = true; }
+}
+action("prove", "prove-status", async () => { show(await create()); revealProgress(); $("share").click(); });
+action("prove-files", "prove-status", async () => { const h = await create(); sales.patch(h, { manual: true }); show(h); revealProgress(); });
+action("save-image", "image-status", async () => download("anh.png", await bitmapToPng(paint.bitmap), "image/png"));
+$("image-file").addEventListener("change", async () => {
+  const file = $("image-file").files[0];
+  if (!file) return;
+  try { paint.setBitmap(await fileToBitmap(file)); status("image-status", ""); }
+  catch (e) { status("image-status", e?.message ?? String(e), "bad"); }
+  finally { $("image-file").value = ""; }              // để chọn lại đúng file đó vẫn được
 });
 
-// ---------- Chia sẻ qua kho tạm ----------
-const saleOf = (h) => sales.all().find((s) => s.offer.h === h);
-function showShared(h) {                               // token = lần bán này đang (hoặc từng) nằm trên server
-  $("shared").replaceChildren(new Option("Chọn lần bán…", ""), ...sales.all().filter((s) => s.token).map((s) =>
-    new Option(`${sats(s.offer.priceSat)}, h ${short(s.offer.h)}`, s.offer.h)));
-  $("shared").value = h;
-  $("unshare").hidden = !h;
-  $("claim").hidden = true;
-  status("shared-status", "");
+const CLAIM_VSIZE = 139;                               // cỡ giao dịch nhận tiền, để báo trước số tiền thực nhận
+function priceNote() {
+  const price = Number($("price").value), fee = CLAIM_VSIZE * Number($("fee-rate").value);
+  try { checkPrice(price); $("price-note").textContent = `Sau phí mạng, bạn nhận khoảng ${sats(price - fee)}.`; }
+  catch (e) { $("price-note").textContent = e.message; }
 }
-action("share", "prove-status", async () => {
-  const { offer, pi } = latest, token = saleOf(offer.h).token ?? newToken();
-  sales.put({ ...saleOf(offer.h), token });            // lưu token trước, để thử lại được nếu mất mạng giữa chừng
-  await uploadDeal(offer, pi, token, (x) => { $("progress").value = x; status("prove-status", `Đang tải pi lên: ${Math.round(100 * x)}%`); });
-  $("share-link").value = linkOf(dealIdOf(offer));
-  $("link-box").hidden = false;
-  $("lock-file").value = ""; $("lock-json-preview").textContent = "";
-  showShared(offer.h);
-  status("prove-status", "Đã tải lên. Hãy gửi link cho người mua.", "good");
-  await poll();
+$("price").addEventListener("input", priceNote);
+priceNote();
+
+// ---------- Gửi cho người mua ----------
+action("share", "share-status", async () => {
+  const h = current, { offer, token = newToken() } = sales.get(h);
+  sales.patch(h, { token });                           // lưu token trước, để thử lại được nếu mất mạng giữa chừng
+  $("share-progress").hidden = false;
+  render();
+  try {
+    const { expiresAt } = await uploadDeal(offer, latest.pi, token, (x) => {
+      $("share-progress").value = x; status("share-status", `Đang tải lên: ${Math.round(100 * x)}%. Đừng đóng trang.`);
+    });
+    sales.patch(h, { sharedAt: Date.now(), expiresAt, removed: false });
+    status("share-status", "");
+  } finally { $("share-progress").hidden = true; render(); }
 });
-$("shared").addEventListener("change", () => {
-  $("lock-file").value = ""; $("lock-json-preview").textContent = "";
-  showShared($("shared").value);
-  poll();
+action("resell", "share-status", () => {
+  const { m, offer } = sales.get(current);
+  paint.setBitmap(fromPbm(fromHex(m)));
+  $("price").value = offer.priceSat; priceNote();
+  show(null);
+  $("prove").scrollIntoView({ block: "center" });
 });
-action("unshare", "shared-status", async () => {
-  const h = $("shared").value, { offer, token } = saleOf(h);
-  if (!confirm("Xóa offer, pi và các lock khỏi server? Người mua sẽ không mở được link nữa.")) return;
-  await pullLocks(h).catch(() => {});                  // giữ lại lock vừa tới, vì claim cần nó
+action("save-offer", "share-status", () => downloadJson("offer.json", sales.get(current).offer));
+action("save-pi", "share-status", () => download("pi.bin", latest.pi));
+action("unshare", "remove-status", async () => {
+  const h = current, { offer, token } = sales.get(h);
+  await pullLocks(h).catch(() => {});                  // giữ lại lock vừa tới, vì nhận tiền cần nó
   await removeDeal(dealIdOf(offer), token).catch((e) => { if (e.status !== 404) throw e; });
-  $("link-box").hidden = true;
-  status("shared-status", "Đã xóa khỏi server. Các lock đã nhận vẫn được giữ trên máy này.", "good");
+  sales.patch(h, { removed: true });
+  $("remove-box").open = false;
+  status("remove-status", "Đã xóa khỏi server.", "good");
+  render();
 });
-/** Lấy lock từ server rồi lưu lại: claim không được phụ thuộc vào việc server còn sống. */
+
+// ---------- Nhận lock ----------
+function addLocks(h, locks) {
+  const known = sales.get(h).locks ?? [], fresh = locks.filter((l) => !known.some((x) => x.address === l.address));
+  if (fresh.length) sales.patch(h, { locks: [...known, ...fresh] });
+}
+/** Lấy lock từ server rồi lưu lại: nhận tiền không được phụ thuộc vào việc server còn sống. */
 async function pullLocks(h) {
-  const { offer, token } = saleOf(h), locks = [];
+  const { offer, token } = sales.get(h), locks = [];
   for (const x of await fetchLocks(dealIdOf(offer), token)) {
-    try { locks.push(readLock(JSON.stringify(x), [offer]).lock); } catch {}   // server gửi lock sai thì bỏ qua
+    try { locks.push(readLock(JSON.stringify(x), [offer]).lock); } catch { /* server gửi lock sai thì bỏ qua */ }
   }
-  const sale = saleOf(h), known = sale.locks ?? [], fresh = locks.filter((l) => !known.some((x) => x.address === l.address));
-  if (fresh.length) sales.put({ ...sale, locks: [...known, ...fresh] });
-  return fresh.length;
+  addLocks(h, locks);
 }
-async function poll() {
-  const h = $("shared").value;
-  if (!h) return;
-  let gone = null;
-  try { await pullLocks(h); } catch (e) { gone = e; }
-  if ($("shared").value !== h) return;
-  const n = saleOf(h).locks?.length ?? 0;
-  if (n) status("shared-status", `Đã nhận ${n} lock. Bấm Kiểm tra HTLC để xem tiền đã vào chưa.`, "good");
-  else status("shared-status", gone ? gone.message : "Đang chờ người mua gửi lock...", gone ? "warn" : "");
-}
-setInterval(poll, 10_000);
-showShared("");
-
-// ---------- Claim ----------
-let current = null;
-/** Từ file, hoặc từ server. Ai có link cũng gửi được lock, nên ưu tiên lock claim được, rồi tới lock đang có tiền. */
-async function findLock() {
-  const h = $("shared").value;
-  if (!h) {
-    const { offer, lock } = readLock(await pickedText("lock-file", "lock.json"), sales.all().map((s) => s.offer));
-    return { offer, lock, state: await chain(offer.network).htlcState(lock.address, offer.priceSat) };
-  }
-  await poll();
-  const { offer, locks = [] } = saleOf(h), found = [];
-  if (!locks.length) throw new Error("Chưa nhận được lock nào từ người mua");
-  for (const lock of locks) found.push({ offer, lock, state: await chain(offer.network).htlcState(lock.address, offer.priceSat) });
-  const best = found.find((x) => !claimProblems(offer, x.lock, x.state).length) ?? found.find((x) => x.state.fundings.some((f) => !f.spend))
-    ?? found.find((x) => x.state.fundings.length) ?? found[0];
-  $("lock-json-preview").textContent = JSON.stringify(best.lock, null, 2);
-  return best;
-}
-async function check() {
-  $("claim").hidden = true;
-  const { offer, lock, state } = await findLock(), w = await wallet.get(offer.network), net = chain(offer.network);
-  const problems = claimProblems(offer, lock, state), funding = state.fundings.find((f) => !f.spend) ?? state.fundings[0];
-  if (!$("destination").value) $("destination").value = w.address;
-  current = { offer, lock, net, w, plan: null };
-  $("claim").hidden = true;
-  const rows = [["Địa chỉ HTLC", lock.address], ["Giá bán", sats(offer.priceSat)], ["Người mua refund được từ block", `${lock.refundHeight} (hiện tại ${state.tip})`]];
-  if (funding) rows.push(["Đã nạp", `${sats(funding.utxo.value)}, ${funding.confirmations} xác nhận`]);
-  if (!problems.length) {
-    const plan = planSpend({ kind: "claim", terms: termsOf(offer, lock), utxo: funding.utxo,
-      destination: $("destination").value, feeRate: Number($("fee-rate").value) });
-    current.plan = plan;
-    rows.push(["Gửi về", $("destination").value.trim()], ["Phí", `${sats(plan.fee)} (${plan.vsize} vB)`], ["Bạn nhận", sats(plan.received)]);
-    $("claim").hidden = false;
-    status("claim-status", `Mọi điều kiện đều đạt. Bấm nút claim để ký bằng ${w.name}. Gửi claim đồng nghĩa với công khai k.`, "good");
-  } else status("claim-status", problems.join(". ") + ".", funding?.spend ? "" : "warn");
-  review("claim-review", rows);
-  setExplorer("seller-htlc-link", offer.network, "address", lock.address);
-}
-action("check-lock", "claim-status", check);
 $("lock-file").addEventListener("change", async () => {
-  if ($("lock-file").files[0]) showShared("");
-  if ($("lock-file").files[0]) $("lock-json-preview").textContent = formatJsonText(await $("lock-file").files[0].text());
+  if (!$("lock-file").files[0]) return;
+  try {
+    const { offer, lock } = readLock(await pickedText("lock-file", "lock.json"), sales.all().map((s) => s.offer));
+    addLocks(offer.h, [lock]);
+    show(offer.h);
+    status("lock-status", "Đã nhận lock.json.", "good");
+    refresh();
+  } catch (e) { status("lock-status", e?.message ?? String(e), "bad"); }
+  finally { $("lock-file").value = ""; }
 });
-for (const id of ["destination", "fee-rate", "lock-file"]) $(id).addEventListener("input", () => { $("claim").hidden = true; });
 
+/** Người mua có thể khóa tiền cho một lần bán khác với cái đang mở: báo để người bán không bỏ lỡ. */
+let checkedOthers = 0;
+async function watchOthers() {
+  if (Date.now() - checkedOthers < 30_000) return;
+  checkedOthers = Date.now();
+  for (const { offer: { h }, locks = [], sharedAt, removed, finished } of sales.all()) {
+    if (h === current || !sharedAt || removed || finished) continue;
+    try { await pullLocks(h); } catch { continue; }
+    if ((sales.get(h).locks?.length ?? 0) === locks.length) continue;
+    sales.patch(h, { label: "có người mua!", closed: false });
+    $("other").hidden = false; $("other").dataset.h = h;
+    showPicker(sales.all(), current, "+ Bán ảnh mới");
+  }
+}
+$("open-other").addEventListener("click", () => { if (busy()) return; show($("other").dataset.h); refresh(); });
+
+const refresh = autoRefresh(async () => {
+  await watchOthers();
+  const h = current, before = h && sales.get(h);
+  if (!before || (before.finished && found)) return false;
+  if (before.sharedAt && !before.removed) {
+    await pullLocks(h).catch((e) => { if (e.status === 404) sales.patch(h, { removed: true }); else if (!sales.get(h).locks) throw e; });
+  }
+  const { offer, locks } = sales.get(h), next = [];
+  for (const lock of locks ?? []) next.push({ lock, state: await chain(offer.network).htlcState(lock.address, offer.priceSat) });
+  if (current !== h || busy()) return;                 // người dùng đã chuyển sang việc khác trong lúc chờ
+  found = next;
+  render();
+  return !!(locks?.length || before.sharedAt) && !sales.get(h).finished;
+});
+action("check", "claim-status", () => { found = null; });   // "idle" sau đó sẽ gọi refresh
+
+// ---------- Nhận tiền ----------
+function plan(best, destination) {
+  const { offer } = sales.get(current);
+  return planSpend({ kind: "claim", terms: termsOf(offer, best.lock), utxo: best.state.fundings[0].utxo, destination, feeRate: Number($("fee-rate").value) });
+}
+function renderClaim(sale, best) {
+  const destination = sale.address, rows = [];
+  $("claim").textContent = "Nhận tiền";
+  if (destination) {
+    try {
+      const { received, fee } = plan(best, destination);
+      rows.push(["Bạn nhận", `${sats(received)} (đã trừ phí mạng ${sats(fee)})`], ["Về ví", destination]);
+      $("claim").textContent = `Nhận ${sats(received)}`;
+      if ($("claim-status").dataset.from === "plan") status("claim-status", "");
+    } catch (e) { status("claim-status", e.message, "bad"); $("claim-status").dataset.from = "plan"; }
+  }
+  const { network: net } = sale.offer;
+  rows.push(["Hạn nhận", `Trong ${waitText(net, best.lock.refundHeight - NETWORKS[net].claimMargin - best.state.tip)} nữa. Quá hạn thì người mua lấy lại được tiền.`]);
+  review("claim-review", rows);
+}
 action("claim", "claim-status", async () => {
-  const { offer, lock, net, w, plan } = current;
+  const h = current, { offer, k, address } = sales.get(h), { best } = sellerProgress(sales.get(h), found), net = chain(offer.network);
+  delete $("claim-status").dataset.from;
+  const w = await wallet.get(offer.network), spend = plan(best, address ?? w.address);   // đúng địa chỉ đã hiện cho người bán
   status("claim-status", `Đang chờ bạn duyệt trong ${w.name}...`);
-  const signed = await w.sign(plan.psbt, plan.pubkey);
+  const signed = await w.sign(spend.psbt, spend.pubkey);
   // Người dùng có thể để cửa sổ ký mở rất lâu: kiểm tra lại ngay trước khi để lộ k
-  const problems = claimProblems(offer, lock, await net.htlcState(lock.address, offer.priceSat));
-  if (problems.length) throw new Error(`Không gửi claim: ${problems.join(". ")}`);
-  const k = fromHex(sales.all().find((s) => s.offer.h === offer.h).k, 32);
-  const txid = await net.broadcast(finishSpend(plan, signed, k));
-  $("claim").hidden = true;
-  setExplorer("seller-redeem-link", offer.network, "tx", txid);
-  status("claim-status", `Đã gửi claim: ${txid}`, "good");
+  const problems = claimProblems(offer, best.lock, await net.htlcState(best.lock.address, offer.priceSat));
+  if (problems.length) throw new Error(`Chưa nhận tiền, vì: ${problems.join(". ")}.`);
+  const txid = await net.broadcast(finishSpend(spend, signed, fromHex(k, 32)));
+  sales.patch(h, { claims: { ...sales.get(h).claims, [best.lock.address]: { txid, at: Date.now() } } });
+  status("claim-status", "");
+  render();
 });
+$("fee-rate").addEventListener("input", render);
 
-action("mine", "claim-status", async () => { await chain("regtest").mine(1); status("claim-status", "Đã đào 1 block. Hãy kiểm tra lại."); });
+// ---------- Hiển thị ----------
+function render() {
+  const sale = current && sales.get(current);
+  $("new-sale").hidden = !!sale; $("tracking").hidden = !sale; $("check").hidden = true;
+  if (!sale) {
+    showProgress({ step: 1, turn: "me", text: "Chọn ảnh, đặt giá, rồi bấm Tạo link bán." });
+    return showPicker(sales.all(), null, "+ Bán ảnh mới");
+  }
+  const { offer } = sale, p = sellerProgress(sale, found), havePi = latest?.h === offer.h, live = !!sale.sharedAt && !sale.removed && sale.expiresAt > Date.now();
+  const lock = p.best?.lock ?? sale.locks?.[0], waiting = !sale.locks?.length;
+  if (p.code !== "loading") {
+    const finished = ["claimed", "refunded", "expired", "removed"].includes(p.code);
+    if (p.label !== sale.label || finished !== !!sale.closed) sales.patch(current, { label: p.label, closed: finished, finished: p.code === "claimed" });
+  }
+  const uploading = !$("share-progress").hidden;
+  showProgress(uploading ? { step: 1, turn: "me", text: "Đang tải lên để lấy link, chờ một chút..." } : p);
+  showPicker(sales.all(), current, "+ Bán ảnh mới");
+  $("check").hidden = !sale.locks?.length || p.code === "claimed";
+
+  $("claim-box").hidden = p.code !== "ready";
+  if (p.code === "ready") renderClaim(sale, p.best);
+  $("send-box").hidden = !waiting || !(live || sale.manual);
+  $("link-box").hidden = !live; $("file-box").hidden = live || !sale.manual;
+  $("share-link").value = linkOf(dealIdOf(offer));
+  $("link-expiry").textContent = live ? `Link dùng được đến ${new Date(sale.expiresAt).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}.` : "";
+  $("save-pi").disabled = !havePi;
+  $("file-note").textContent = havePi ? "Hãy tải pi.bin ngay, vì file này mất khi bạn đóng trang." : "pi.bin chỉ có ngay sau khi tạo. Nếu chưa kịp lưu, hãy tạo lần bán mới.";
+  $("d-value").value = offer.d;
+  $("retry-box").hidden = !["no-link", "expired", "removed"].includes(p.code);
+  $("retry-title").textContent = { expired: "Link đã hết hạn", removed: "Bán lại ảnh này" }[p.code] ?? "Tải lên server";
+  $("share").hidden = !havePi || uploading; $("resell").hidden = havePi;
+  $("lock-box").hidden = !(waiting && !live);
+  $("remove-box").hidden = !live;
+  $("sold-note").textContent = p.code === "claimed" ? "Ảnh bạn đã bán."
+    : "Ảnh của lần bán này. Ảnh và chìa khóa mở ảnh chỉ được lưu trong trình duyệt này, nên đừng xóa dữ liệu trình duyệt trước khi nhận tiền.";
+
+  const claim = p.best?.state.fundings[0]?.spend?.txid ?? sale.claims?.[lock?.address]?.txid, funding = p.best?.state.fundings[0]?.utxo.txid, url = (kind, x) => explorerUrl(offer.network, kind, x);
+  review("tech", [["d", offer.d], ["h", offer.h], ...(lock ? [["Địa chỉ HTLC", lock.address, url("address", lock.address)], ["Hạn refund", `block ${lock.refundHeight}`]] : []),
+    ...(funding ? [["Giao dịch nạp tiền", funding, url("tx", funding)]] : []), ...(claim ? [["Giao dịch tiêu HTLC", claim, url("tx", claim)]] : [])]);
+  $("offer-json").textContent = JSON.stringify(offer, null, 2);
+  $("lock-json").hidden = !lock; $("lock-json").textContent = lock ? JSON.stringify(lock, null, 2) : "";
+}
+function show(h) {
+  const sale = h && sales.get(h);
+  if (h !== current) for (const id of ["share-status", "claim-status", "lock-status", "remove-status"]) status(id, "");
+  current = sale ? h : null; found = null;
+  if ($("other").dataset.h === current) $("other").hidden = true;
+  wallet.use(sale?.offer.network);
+  forgetTurn();
+  if (sale) picture.show(fromPbm(fromHex(sale.m)));
+  render();
+}
+$("deals").addEventListener("change", () => { show($("deals").value || null); refresh(); });
+mineTool(chain);
+
+show(sales.all().find((s) => !s.closed)?.offer.h ?? null);
+refresh();

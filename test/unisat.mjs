@@ -84,8 +84,8 @@ try {
    * Cửa sổ UniSat đôi khi trắng hoặc tự đóng khi chạy tự động. Khi đó app phải báo lỗi và cho bấm lại.
    */
   let retries = 0;
-  async function approve(p, button, statusId, done) {
-    const status = () => p.evaluate((id) => { const el = document.getElementById(id); return [el.textContent, el.className]; }, statusId);
+  async function approve(p, button, doneId, done, statusId = doneId) {
+    const status = () => p.evaluate(([a, b]) => [document.getElementById(a).textContent, document.getElementById(b).className, document.getElementById(b).textContent], [doneId, statusId]);
     for (let attempt = 1; attempt <= 4; attempt++) {
       const popups = [], onPage = (x) => { if (x.url().includes("notification.html")) popups.push(x); };
       ctx.on("page", onPage);
@@ -93,9 +93,9 @@ try {
         await p.evaluate((id) => { document.getElementById(id).textContent = ""; }, statusId);
         await p.click(button);
         for (const end = Date.now() + 15_000; Date.now() < end; await p.waitForTimeout(150)) {
-          const [text, kind] = await status();
+          const [text, kind, error] = await status();
           if (done.test(text)) return;
-          if (/bad/.test(kind) && text) { console.log(`  (app báo: "${text}", bấm lại)`); break; }
+          if (/bad/.test(kind) && error) { console.log(`  (app báo: "${error}", bấm lại)`); break; }
           const w = popups.shift();
           if (!w) continue;
           last = w;
@@ -147,9 +147,8 @@ try {
   writeFileSync(file, JSON.stringify(sale.lock));
   await seller.evaluate((s) => localStorage.setItem("zkcp.sales", JSON.stringify([s])), sale);
   await seller.setInputFiles("#lock-file", file);
-  await seller.click("#check-lock");
-  await says(seller, "claim-status", /điều kiện đều đạt/);
-  await approve(seller, "#claim", "claim-status", /Đã gửi claim/);
+  await says(seller, "now", /Đến lượt bạn/);
+  await approve(seller, "#claim", "now", /Đã gửi giao dịch nhận tiền/, "claim-status");
   await net.mine(1);
   step("UniSat ký claim, node chấp nhận và đưa vào block");
 
@@ -158,10 +157,8 @@ try {
   const buyer = await app("buyer");
   await buyer.evaluate((x) => localStorage.setItem("zkcp.deals", JSON.stringify([x])), { offer: lost.offer, lock: lost.lock });
   await buyer.reload();
-  await buyer.selectOption("#deals", { index: 1 });
-  await buyer.click("#check");
-  await says(buyer, "result-status", /Đã đến hạn/);
-  await approve(buyer, "#refund", "result-status", /Đã gửi refund/);
+  await says(buyer, "now", /lấy lại tiền ngay/);
+  await approve(buyer, "#refund", "now", /Đã gửi giao dịch lấy lại tiền|đã lấy lại tiền/, "result-status");
   step("UniSat ký refund, node chấp nhận");
   console.log(`Số lần phải bấm lại: ${retries}`);
   assert.deepEqual(errors, []);

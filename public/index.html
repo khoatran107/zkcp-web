@@ -1,3 +1,38 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ZKCP</title><link rel="stylesheet" href="/style.css"></head><body><header><a class="brand" href="/" aria-label="Về trang chủ">ZKCP</a><nav><a href="/seller.html">Người bán</a><a href="/buyer.html">Người mua</a></nav></header><main>
-<section><h1>Mua bán ảnh 88×88 bằng ZKCP</h1><p>Người bán chứng minh ảnh đã mã hóa là đúng ảnh cần mua. Người mua khóa tiền trong Bitcoin HTLC. Người bán chỉ nhận được tiền khi công khai khóa giải mã.</p><div class="row"><a class="button" href="/seller.html">Tôi bán</a><a class="button" href="/buyer.html">Tôi mua</a></div><p class="note">Bản demo để học, chỉ chạy trên regtest và testnet4.</p></section></main></body></html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZKCP</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><a class="brand" href="/" aria-label="Về trang chủ">ZKCP</a><nav><a href="/seller.html">Bán ảnh</a><a href="/buyer.html">Mua ảnh</a></nav></header>
+<main>
+<section>
+  <h1>Mua bán ảnh mà không cần tin nhau</h1>
+  <p>Người bán chỉ nhận được tiền khi giao chìa khóa mở ảnh. Người mua chỉ trả tiền sau khi biết chắc đó là ảnh mình muốn.</p>
+  <div class="row"><a class="button main" href="/seller.html">Tôi muốn bán ảnh</a><a class="button main" href="/buyer.html">Tôi muốn mua ảnh</a></div>
+  <p class="note">Bản demo để học, chỉ chạy trên regtest và testnet4. Ảnh trắng đen, 88×88.</p>
+</section>
+<section>
+  <h2>Một lần mua bán diễn ra thế nào</h2>
+  <ol class="how">
+    <li><strong>Người bán gửi link.</strong> Ảnh được mã hóa, kèm bằng chứng rằng bản mã hóa chứa đúng ảnh đó.</li>
+    <li><strong>Người mua kiểm tra và khóa tiền.</strong> Tiền nằm trong một khoản khóa trên Bitcoin, chưa ai lấy được.</li>
+    <li><strong>Người bán nhận tiền.</strong> Muốn lấy tiền, họ buộc phải công khai chìa khóa mở ảnh.</li>
+    <li><strong>Người mua nhận ảnh.</strong> Trang đọc chìa khóa trên Bitcoin và mở ảnh. Nếu người bán không nhận tiền, người mua lấy lại được tiền sau thời hạn.</li>
+  </ol>
+  <p class="note">Hai bên không cần mở trang cùng lúc.</p>
+  <details><summary>Tên gọi kỹ thuật tương ứng</summary>
+    <dl>
+      <dt>Mã ảnh</dt><dd>d = Poseidon(ảnh)</dd>
+      <dt>Chìa khóa mở ảnh</dt><dd>k, có mã băm h = SHA256(k)</dd>
+      <dt>Bằng chứng</dt><dd>pi, bằng chứng không tiết lộ thông tin (ZKBoo)</dd>
+      <dt>Khoản khóa</dt><dd>HTLC. Người bán nhận tiền là claim, người mua lấy lại tiền là refund</dd>
+      <dt>lock.json</dt><dd>Điều khoản của khoản khóa, người mua gửi cho người bán (tự động khi dùng link)</dd>
+    </dl>
+  </details>
+</section>
+</main>
+</body>
+</html>

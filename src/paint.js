@@ -31,6 +31,9 @@ export class Paint {
     edit("clear", () => this.bitmap.bits.fill(0));
     edit("invert", () => this.bitmap.bits.forEach((b, i, all) => { all[i] = ~b; }));
     $("undo").addEventListener("click", () => { const bits = this.undo.pop(); if (bits) { this.bitmap.bits.set(bits); this.draw(); this.save(); } });
+    document.addEventListener("keydown", (e) => {       // Ctrl+Z, trừ khi đang gõ trong ô nhập
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.closest("input, textarea") && this.canvas.offsetParent) { e.preventDefault(); $("undo").click(); }
+    });
     this.draw();
     onChange(this.bitmap);
   }
