@@ -2,6 +2,9 @@
 
 Bản demo để học, chỉ chạy trên testnet4 và regtest.
 
+Đây là nhánh `regtest`: giống bản chính (chỉ có Testnet4) và thêm node Bitcoin Core riêng trong Docker cùng ví giả lập, để thử mà không cần UniSat hay coin.
+Cải tiến chung làm ở bản chính rồi `git merge` sang đây.
+
 ## Chạy
 
     npm install
