@@ -1,18 +1,48 @@
-// Phục vụ giao diện, và làm cầu nối tới một node Bitcoin Core regtest riêng trong Docker.
+// Phục vụ giao diện, kho tạm để gửi file, và làm cầu nối tới một node Bitcoin Core regtest riêng trong Docker.
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, join, normalize, sep } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { LIMITS, rateLimit, storage } from "./storage.mjs";
 
 const run = promisify(execFile);
 const HERE = fileURLToPath(new URL(".", import.meta.url)), PUBLIC = join(HERE, "public");
 const HOST = process.env.HOST ?? "127.0.0.1", PORT = Number(process.env.PORT ?? 5173);
 const CONTAINER = process.env.REGTEST_NAME ?? "zkcp-regtest", RPC_PORT = Number(process.env.REGTEST_RPC_PORT ?? 18543);
 const SECRET = join(HERE, process.env.REGTEST_SECRET ?? ".regtest.json");
+
+// ---------- Kho tạm ----------
+const deals = storage(resolve(process.env.DATA_DIR ?? join(HERE, "data"), "deals"));
+const sweep = () => { try { deals.sweep(); } catch (e) { console.error(e); } };
+sweep(); setInterval(sweep, 10 * 60_000).unref();
+const writes = rateLimit(60), downloads = rateLimit(60);
+/** Sau reverse proxy thì mọi kết nối đều từ proxy: đặt TRUST_PROXY=1 để lấy IP thật do proxy ghi vào cuối header. */
+const ipOf = (req) => (process.env.TRUST_PROXY === "1" && req.headers["x-forwarded-for"]?.split(",").at(-1).trim()) || req.socket.remoteAddress;
+
+async function dealsApi(req, res, path, send) {
+  const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1], [, id, part] = /^(?:\/([0-9a-f]{64})(?:\/(offer|pi|locks))?)?$/.exec(path) ?? [];
+  const json = (status, x) => send(status, "application/json", JSON.stringify(x)), route = `${req.method} ${part ?? (id ? "deal" : path === "" ? "new" : "")}`;
+  if (route === "GET offer") return send(200, "application/json", deals.offer(id));
+  if (route === "GET locks") return json(200, deals.locks(id, token));
+  if (route === "GET pi") {
+    downloads(ipOf(req));
+    const pi = await deals.openPi(id);
+    res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": pi.size, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    return pipeline(pi.stream(), res).catch(() => {}); // người mua đóng trang giữa chừng
+  }
+  if (route === "DELETE deal") { deals.remove(id, token); return json(200, {}); }
+  if (!["POST new", "PUT pi", "POST locks"].includes(route)) throw fail("Không có API này", 404);
+  writes(ipOf(req));
+  if (route === "POST new") return json(201, { id: deals.create(await readBody(req, LIMITS.offerBytes), token) });
+  if (route === "PUT pi") await deals.putPi(id, token, Number(req.headers["content-length"]), req);
+  else deals.addLock(id, await readBody(req, LIMITS.lockBytes));
+  return json(201, {});
+}
 
 // ---------- Node regtest ----------
 let password, ready;
@@ -99,19 +129,21 @@ async function api(method, path, body) {
 
 // ---------- HTTP ----------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
-async function readBody(req) {
+async function readBody(req, max = 200_000) {
   let text = "";
-  for await (const chunk of req) if ((text += chunk).length > 200_000) throw fail("Dữ liệu quá lớn", 413);
+  for await (const chunk of req) if ((text += chunk).length > max) throw fail("Dữ liệu quá lớn", 413);
   return text;
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const send = (status, type, data) => res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'self'; connect-src 'self' https://blockstream.info https://mempool.space; style-src 'self'; frame-ancestors 'none'" }).end(data);
   try {
     const { pathname } = new URL(req.url, "http://x");
+    if (pathname.startsWith("/api/") && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw fail("Khác nguồn", 403);
+    if (/^\/api\/deals(\/|$)/.test(pathname)) return await dealsApi(req, res, pathname.slice("/api/deals".length), send);
     if (pathname.startsWith("/api/regtest/")) {
-      if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw fail("Khác nguồn", 403);
+      if (process.env.REGTEST === "0") throw fail("Server này không bật regtest", 404);
       const out = await api(req.method, pathname.slice("/api/regtest".length), req.method === "POST" ? await readBody(req) : "");
       return typeof out === "string" ? send(200, "text/plain; charset=utf-8", out) : send(200, "application/json", JSON.stringify(out));
     }
@@ -120,6 +152,9 @@ createServer(async (req, res) => {
     send(200, TYPES[extname(file)], await readFile(file).catch(() => { throw fail("Không tìm thấy", 404); }));
   } catch (e) {
     if (!e.status && !e.rpc) console.error(e);
+    if (res.headersSent) return res.destroy();
     send(e.status ?? (e.rpc ? 400 : 500), "text/plain; charset=utf-8", e.message);
   }
-}).listen(PORT, HOST, () => console.log(`Mở http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}`));
+});
+server.requestTimeout = 30 * 60_000;                   // mạng chậm cần hơn 5 phút mặc định để tải pi lên
+server.listen(PORT, HOST, () => console.log(`Mở http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}`));

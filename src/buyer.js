@@ -6,9 +6,10 @@ import { makeLock, readOffer, termsOf } from "./core/deal.js";
 import { NETWORKS, extractKey, finishSpend, planSpend } from "./core/htlc.js";
 import { fromPbm } from "./core/image.js";
 import { $, ImageViewer, action, download, downloadJson, pickedFile, pickedText, prover, review, sats, setExplorer, showJson, showJsonText, short, status, store, walletBar } from "./ui.js";
+import { fetchOffer, fetchPi, idFromHash, sendLock } from "./transfer.js";
 
 const wallet = walletBar("buyer"), deals = store("zkcp.deals"), viewer = new ImageViewer("viewer");
-let deal = null;                                       // { offer, lock?, payTxid?, k? }, chỉ có sau khi pi đã được kiểm tra
+let deal = null;                                       // { offer, dealId?, lock?, lockSent?, payTxid? }, chỉ có sau khi pi đã được kiểm tra
 
 function show(next) {
   deal = next;
@@ -36,34 +37,66 @@ function show(next) {
 $("deals").addEventListener("change", () => show(deals.all().find((x) => x.offer.h === $("deals").value) ?? null));
 
 // ---------- 1. Kiểm tra pi ----------
+let remote = null;                                     // { id, offer, pi? } khi mở bằng link của người bán
+async function openLink() {
+  const id = idFromHash();
+  remote = null;
+  if (!id) return status("link-status", "");
+  $("offer-file").value = $("pi-file").value = $("offer-d").value = "";
+  status("link-status", "Đang lấy offer...");
+  try {
+    const offer = await fetchOffer(id);
+    if (idFromHash() !== id) return;
+    remote = { id, offer };
+    $("offer-d").value = offer.d;
+    status("link-status", `Đã nhận offer từ link: ${NETWORKS[offer.network].label}, ${sats(offer.priceSat)}. Nhập d rồi bấm Kiểm tra để tải pi.`, "good");
+  } catch (e) { if (idFromHash() === id) status("link-status", e.message, "bad"); }
+}
+window.addEventListener("hashchange", openLink);
+function useFiles() {                                  // chọn file thì thôi dùng link
+  remote = null; status("link-status", "");
+  if (location.hash) history.replaceState(null, "", location.pathname);
+}
+
 action("verify", "verify-status", async () => {
-  const offer = readOffer(await pickedText("offer-file", "offer.json"));
+  const from = remote, offer = from?.offer ?? readOffer(await pickedText("offer-file", "offer.json"));
   const wanted = $("trusted-d").value.trim().toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(wanted)) throw new Error("Hãy nhập d cần đối chiếu");
-  if (wanted !== offer.d) throw new Error("d không trùng với offer.json");
-  const pi = await pickedFile("pi-file", "pi.bin");
-  if (toHex(sha256(pi)) !== offer.piSha256) throw new Error("pi.bin không phải file đi kèm offer.json này");
+  if (wanted !== offer.d) throw new Error("d không trùng với offer");
+  const pi = from ? (from.pi ??= await fetchPi(from.id, (x) => {
+    $("progress").value = x; status("verify-status", `Đang tải pi: ${Math.round(100 * x)}%`);
+  })) : await pickedFile("pi-file", "pi.bin");
+  if (toHex(sha256(pi)) !== offer.piSha256) { if (from) from.pi = null; throw new Error("pi không phải file đi kèm offer này"); }
   $("progress").value = 0;
   const ok = await prover("verify", [fromHex(offer.d), fromHex(offer.h), fromHex(offer.c), pi], (x) => {
     $("progress").value = x; status("verify-status", `Đang kiểm tra: ${Math.round(100 * x)}%`);
   });
   if (!ok) { show(null); throw new Error("pi SAI. Đừng trả tiền cho offer này."); }
-  show(deals.all().find((x) => x.offer.h === offer.h) ?? deals.put({ offer }));
+  // So cả offer chứ không chỉ h: ai đó có thể sửa giá hoặc khóa nhận tiền mà pi vẫn đúng
+  const saved = deals.all().find((x) => x.offer.h === offer.h), same = saved && JSON.stringify(saved.offer) === JSON.stringify(offer);
+  if (saved?.lock && !same) throw new Error("Bạn đã tạo HTLC cho một offer khác có cùng h. Hãy mở lại giao dịch đã lưu.");
+  show(deals.put({ ...(same ? saved : { offer }), ...(from && { dealId: from.id }) }));
   status("verify-status", "pi ĐÚNG: k mở được c, và nội dung là ảnh có đúng d này.", "good");
 });
 action("show-offer-json", "verify-status", async () => {
+  if (remote) return showJson("offer.json", remote.offer);
   if (!$("offer-file").files[0]) throw new Error("Chưa chọn offer.json");
   showJsonText("offer.json", await $("offer-file").files[0].text());
 });
+$("pi-file").addEventListener("change", useFiles);
 $("offer-file").addEventListener("change", async () => {
+  useFiles();
   try {
     const offer = readOffer(await $("offer-file").files[0].text());
     $("offer-d").value = offer.d;
-    $("trusted-d").value = offer.d;
-  } catch { $("offer-d").value = ""; $("trusted-d").value = ""; }
+  } catch { $("offer-d").value = ""; }
 });
 
 // ---------- 2. Khóa tiền ----------
+async function deliverLock() {
+  await sendLock(deal.dealId, deal.lock);
+  show(deals.put({ ...deal, lockSent: true }));
+}
 action("make-lock", "lock-status", async () => {
   const { network } = deal.offer, w = await wallet.get(network), blocks = Number($("refund-blocks").value);
   const min = NETWORKS[network].claimMargin + 4;
@@ -73,11 +106,19 @@ action("make-lock", "lock-status", async () => {
   downloadJson("lock.json", lock);
   $("lock-json-preview").textContent = JSON.stringify(lock, null, 2);
   setExplorer("buyer-htlc-link", deal.offer.network, "address", lock.address);
+  if (deal.dealId) {
+    try { await deliverLock(); return status("lock-status", "Đã tạo HTLC và gửi lock cho người bán. Hãy giữ file lock.json vừa tải, rồi trả tiền.", "good"); }
+    catch (e) { return status("lock-status", `Chưa gửi được lock qua server (${e.message}). Hãy gửi file lock.json vừa tải cho người bán, rồi trả tiền.`, "warn"); }
+  }
   status("lock-status", "Đã tạo HTLC và tải lock.json. Hãy giữ file này, gửi một bản cho người bán, rồi trả tiền.", "good");
 });
 action("save-lock", "lock-status", () => downloadJson("lock.json", deal.lock));
 
 action("pay", "lock-status", async () => {
+  if (deal.dealId && !deal.lockSent) {
+    try { await deliverLock(); }
+    catch { if (!confirm("Server không nhận được lock. Bạn đã tự gửi lock.json cho người bán chưa? Nếu chưa, họ không claim được và bạn phải chờ refund.")) return; }
+  }
   const { offer, lock } = deal, net = chain(offer.network), w = await wallet.get(offer.network);
   const state = await net.htlcState(lock.address, offer.priceSat);
   if (state.fundings.length) { show(deals.put({ ...deal, payTxid: state.fundings[0].utxo.txid })); throw new Error("HTLC này đã được nạp tiền rồi"); }
@@ -127,3 +168,4 @@ action("save-image", "result-status", () => download("anh.pbm", deal.m));
 action("mine", "result-status", async () => { await chain("regtest").mine(Number($("mine-count").value)); status("result-status", "Đã đào block. Hãy kiểm tra lại."); });
 
 show(null);
+openLink();
