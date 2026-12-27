@@ -119,7 +119,7 @@ try {
   };
 
   const seller = await app("seller");
-  await approve(seller, "#connect", "wallet-status", /UniSat: tb1/);
+  await approve(seller, "#connect", "copy-address", /^tb1/, "wallet-status");
   const pubkey = await seller.evaluate(() => window.unisat.getPublicKey());
   step(`UniSat đã kết nối, testnet4, public key ${pubkey.slice(0, 12)}…`);
 

@@ -7,7 +7,7 @@
 <script type="module" src="/dist/seller.js"></script>
 </head>
 <body>
-<header><a class="brand" href="/" aria-label="Về trang chủ">ZKCP</a><nav><a href="/seller.html" aria-current="page">Bán ảnh</a><a href="/buyer.html">Mua ảnh</a></nav></header>
+<header><a class="brand" href="/" aria-label="Về trang chủ">ZKCP</a><nav><a href="/seller.html" aria-current="page">Bán ảnh</a><a href="/buyer.html">Mua ảnh</a></nav><div class="wallet"><span class="net" title="Mạng thử nghiệm của Bitcoin, coin ở đây không có giá trị">Testnet4</span><button id="connect">Kết nối ví</button><button id="copy-address" data-copy="copy-address" hidden></button></div><p id="wallet-status" class="status" role="status"></p></header>
 <main>
 <h1>Bán ảnh</h1>
 
@@ -19,12 +19,6 @@
   <ol id="steps" class="steps"></ol>
   <p id="now" class="now" role="status"></p>
   <div class="row small"><span id="updated" class="note"></span><button id="notify" hidden>Báo tôi khi tới lượt</button><button id="check" hidden>Kiểm tra lại ngay</button></div>
-</section>
-
-<section class="wallet">
-  <p class="note">Mạng Bitcoin Testnet4, cần ví UniSat. Coin ở đây chỉ để thử, không có giá trị.</p>
-  <div class="row"><button id="connect">Kết nối ví</button><button id="copy-address" data-copy="wallet-status" hidden>Chép địa chỉ ví</button></div>
-  <p id="wallet-status" class="status"></p>
 </section>
 
 <div id="new-sale" class="stack">

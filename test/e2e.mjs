@@ -41,7 +41,7 @@ try {
     p.on("console", (m) => { if (/Content Security Policy/.test(m.text())) errors.push(m.text()); });
     await p.goto(`${URL_}/${page}.html`);
     await p.click("#connect");
-    await p.locator("#wallet-status.good").waitFor({ timeout: 40_000 });
+    await p.locator("#copy-address").waitFor({ timeout: 40_000 });
     return p;
   }
   const save = async (p, click, name) => {

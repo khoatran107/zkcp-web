@@ -195,9 +195,11 @@ export function walletBar() {
   reset();
   const get = async () => {
     wallet ??= await connect();
-    status("wallet-status", `${wallet.name}: ${wallet.address}`, "good");
-    $("wallet-status").dataset.value = wallet.address;
-    $("copy-address").hidden = false; $("connect").hidden = true;
+    const { address } = wallet, button = $("copy-address");
+    status("wallet-status", "");
+    if (button.dataset.value !== address) { button.dataset.value = address; button.dataset.label = button.textContent = `${address.slice(0, 6)}…${address.slice(-4)}`; }
+    button.title = `${wallet.name}: ${address}\nBấm để chép địa chỉ`;
+    button.hidden = false; $("connect").hidden = true;
     return wallet;
   };
   action("connect", "wallet-status", async () => { wallet = null; await get(); });
