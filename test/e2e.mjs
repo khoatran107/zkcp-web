@@ -199,7 +199,11 @@ try {
   await seller.fill("#claim-margin", "-3"); await says(seller, "margin-note", /phải từ 1 đến 144 block/); await seller.click("#prove"); await says(seller, "prove-status", /phải từ 1 đến 144 block/);
   await seller.fill("#claim-margin", "2"); await says(seller, "margin-note", /Rủi ro: 2 block/); await otherLanguages(seller);
   await seller.fill("#claim-margin", "20"); await says(seller, "margin-note", /còn 20 block trở xuống \(khoảng 3 giờ\)/); await otherLanguages(seller);
-  const link4 = await sell(); assert.equal((await sale()).offer.claimMargin, 20);
+  const link4 = await sell(), { offer: offer4, m: image4 } = await sale(); assert.equal(offer4.claimMargin, 20);
+  await seller.click("#another"); await now(seller, /Chọn ảnh/);   // link cho người mua khác: điền sẵn đúng ảnh, giá, khoảng an toàn cũ
+  assert.deepEqual([await seller.inputValue("#price"), await seller.inputValue("#claim-margin")], [String(offer4.priceSat), "20"]);
+  assert.ok(image4.endsWith(Buffer.from(await seller.evaluate(() => localStorage.getItem("zkcp.paint")), "base64").toString("hex")));
+  await seller.selectOption("#deals", offer4.h); await now(seller, /Hãy gửi link/);
   await buyer.goto(link4); await buyer.reload(); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
   assert.equal(await buyer.inputValue("#refund-blocks"), "158");   // 138 block để nhận tiền như mặc định, cộng khoảng an toàn
   await buyer.click("summary:text('Đổi hạn hoàn tiền')"); await buyer.fill("#refund-blocks", "23"); await says(buyer, "pay-review", /phải từ 24 đến/); await buyer.fill("#refund-blocks", "24");

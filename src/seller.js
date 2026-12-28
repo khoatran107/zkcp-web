@@ -79,14 +79,17 @@ action("share", "share-status", async () => {
     status("share-status", "");
   } finally { $("share-progress").hidden = true; render(); }
 });
-action("resell", "share-status", () => {
+/** Bán lại đúng ảnh này, với chìa khóa và link mới. */
+function sellAgain() {
   const { m, offer } = sales.get(current);
   paint.setBitmap(fromPbm(fromHex(m)));
   $("price").value = offer.priceSat; priceNote();
   $("claim-margin").value = marginOf(offer); marginNote();
   show(null);
   $("prove").scrollIntoView({ block: "center" });
-});
+}
+action("resell", "share-status", sellAgain);
+action("another", "remove-status", sellAgain);
 action("save-offer", "share-status", () => downloadJson("offer.json", sales.get(current).offer));
 action("save-pi", "share-status", () => download("pi.bin", latest.pi));
 action("unshare", "remove-status", async () => {
