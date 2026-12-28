@@ -1,6 +1,6 @@
 // Claim và refund với extension UniSat THẬT (ví tạm, mnemonic ngẫu nhiên).
 //   node test/unisat.mjs <thư mục extension UniSat đã giải nén>
-// Các request đọc blockchain đi vào Testnet4 giả (fake-chain.mjs) để không cần coin.
+// Các request đọc blockchain đi vào một node Bitcoin Core tạm (bitcoin-core.mjs, cần Docker) để không cần coin.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -15,7 +15,7 @@ import { fromHex, toHex } from "../src/core/bytes.js";
 import { encrypt, hashFile, hashKey, keygen } from "../src/core/cipher.js";
 import { makeLock, makeOffer } from "../src/core/deal.js";
 import { Bitmap, toPbm } from "../src/core/image.js";
-import { fakeChain } from "./fake-chain.mjs";
+import { bitcoinCore } from "./bitcoin-core.mjs";
 
 const ext = resolve(process.argv[2]), RUN = Number(process.env.RUN ?? 0), PORT = 5180 + RUN, URL_ = `http://127.0.0.1:${PORT}`;
 const root = new URL("..", import.meta.url).pathname, cache = join(homedir(), ".cache/ms-playwright");
@@ -26,10 +26,10 @@ if (shots) mkdirSync(shots, { recursive: true });
 const server = spawn("node", ["server.mjs"], { cwd: root, stdio: ["ignore", "pipe", "inherit"],
   env: { ...process.env, PORT, DATA_DIR: join(dir, "data") } });
 const step = (s) => console.log("✓", s);
-let ctx, last;
+let ctx, last, node;
 try {
   await new Promise((r) => server.stdout.once("data", r));
-  const node = fakeChain();
+  node = await bitcoinCore();
   ctx = await chromium.launchPersistentContext(join(dir, "profile"), { executablePath, headless: true, locale: "vi-VN", viewport: { width: 900, height: 900 },
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
   ctx.setDefaultTimeout(12_000);
@@ -128,9 +128,9 @@ try {
   async function deal(blocks) {
     const m = toPbm(new Bitmap()), k = keygen();
     const offer = makeOffer({ net: "testnet4", d: hashFile(m), h: hashKey(k), c: encrypt(k, m), claimPubkey: pubkey, priceSat: PRICE, pi: new Uint8Array(1) });
-    const lock = makeLock(offer, pubkey, node.tip + blocks);
-    node.pay(lock.address, PRICE);
-    node.mine(1);
+    const lock = makeLock(offer, pubkey, (await node.tip()) + blocks);
+    await node.pay(lock.address, PRICE);
+    await node.mine(1);
     return { offer, lock, k: toHex(k), m: toHex(m) };
   }
 
@@ -140,17 +140,17 @@ try {
   await seller.setInputFiles("#lock-file", file);
   await says(seller, "now", /Đến lượt bạn/);
   await approve(seller, "#claim", "now", /Đã gửi giao dịch nhận tiền/, "claim-status");
-  node.mine(1);
-  step("UniSat ký claim, blockchain giả chấp nhận và đưa vào block");
+  await node.mine(1);
+  step("UniSat ký claim, Bitcoin Core chấp nhận và đưa vào block");
 
   const lost = await deal(6);
-  node.mine(5);
+  await node.mine(5);
   const buyer = await app("buyer");
   await buyer.evaluate((x) => localStorage.setItem("zkcp.deals", JSON.stringify([x])), { offer: lost.offer, lock: lost.lock });
   await buyer.reload();
   await says(buyer, "now", /lấy lại tiền ngay/);
   await approve(buyer, "#refund", "now", /Đã gửi giao dịch lấy lại tiền|đã lấy lại tiền/, "result-status");
-  step("UniSat ký refund, blockchain giả chấp nhận");
+  step("UniSat ký refund, Bitcoin Core chấp nhận");
   console.log(`Số lần phải bấm lại: ${retries}`);
   assert.deepEqual(errors, []);
 } catch (e) {

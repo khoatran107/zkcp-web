@@ -1,4 +1,4 @@
-// Đi hết quy trình trên trình duyệt thật (Chromium), với blockchain Testnet4 giả và ví UniSat giả ký bằng cùng thư viện.
+// Đi hết quy trình trên trình duyệt thật (Chromium), với Bitcoin Core thật (cần Docker) và ví UniSat giả ký bằng cùng thư viện.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { makeLock } from "../src/core/deal.js";
-import { fakeChain } from "./fake-chain.mjs";
+import { bitcoinCore } from "./bitcoin-core.mjs";
 import { addressOf, newKey, signAsUnisat } from "./signers.mjs";
 
 const PORT = 5198, URL_ = `http://127.0.0.1:${PORT}`, root = new URL("..", import.meta.url).pathname;
@@ -17,11 +17,10 @@ const dir = mkdtempSync(join(tmpdir(), "zkcp-e2e-"));
 
 const server = spawn("node", ["server.mjs"], { cwd: root, stdio: ["ignore", "pipe", "inherit"],
   env: { ...process.env, PORT, DATA_DIR: join(dir, "data") } });
-const node = fakeChain();
-let browser;
+let browser, node;
 const step = (s) => console.log("✓", s);
 try {
-  await new Promise((r) => server.stdout.once("data", r));
+  [node] = await Promise.all([bitcoinCore(), new Promise((r) => server.stdout.once("data", r))]);
   browser = await chromium.launch({ executablePath });
   const errors = [];
   async function open(page) {                          // mỗi vai một trình duyệt riêng, không chung localStorage
@@ -93,13 +92,13 @@ try {
   assert.equal(await buyer.isVisible("#save-lock"), true);
   await seller.setInputFiles("#lock-file", lock); await now(seller, /chờ 1 xác nhận/);
   assert.equal(await seller.isVisible("#claim"), false);
-  node.mine(); await now(seller, /Đến lượt bạn/); await now(buyer, /Đang chờ người bán/);
+  await node.mine(); await now(seller, /Đến lượt bạn/); await now(buyer, /Đang chờ người bán/);
   await seller.click("#claim"); await now(buyer, /đã nhận được ảnh/i);
   assert.ok(await ink(buyer, "viewer") > 150);
   await buyer.click("summary:text('Chi tiết kỹ thuật')");
   const pbm = readFileSync(await save(buyer, () => buyer.click("#save-pbm"), "anh.pbm"));
   assert.equal(pbm.toString("hex"), (await sale()).m);
-  node.mine(); await now(seller, /Đã xong/);
+  await node.mine(); await now(seller, /Đã xong/);
   step("gửi file bằng tay: chặn pi bị sửa, khóa tiền, nhận tiền, nhận ảnh");
 
   // Lần 2: đi trọn bằng link, có lock rác chen vào, hai bên đều tải lại trang giữa chừng
@@ -116,15 +115,15 @@ try {
   await buyer.evaluate(() => { window.balance = 500; }); await buyer.click("#pay"); await says(buyer, "pay-status", /Ví chỉ có 500 sat/);
   await buyer.evaluate(() => { window.balance = 1e6; window.refuse = true; }); await buyer.click("#pay"); await says(buyer, "pay-status", /đã hủy trong ví/);
   await buyer.evaluate(() => { window.refuse = false; });
-  node.mine(200); await buyer.click("#pay");           // hủy rồi để quá hạn: phải tự làm khoản khóa mới
+  await node.mine(200); await buyer.click("#pay");           // hủy rồi để quá hạn: phải tự làm khoản khóa mới
   await now(buyer, /chờ 1 xác nhận/); await now(seller, /chờ 1 xác nhận/);
   assert.equal(await buyer.isVisible("#save-lock"), false, "lock đã tự gửi thì không bắt người mua gửi file");
   await buyer.reload(); await now(buyer, /chờ 1 xác nhận/);
-  node.mine(); await now(buyer, /Đang chờ người bán/);
+  await node.mine(); await now(buyer, /Đang chờ người bán/);
   await seller.reload(); await now(seller, /Đến lượt bạn/); await says(seller, "claim", /Nhận 9\.\d+ sat/);
   await seller.click("#claim"); await now(seller, /Đã gửi giao dịch nhận tiền/);
   await now(buyer, /đã nhận được ảnh/i); assert.equal(await buyer.isVisible("#check"), false);
-  node.mine(); await now(seller, /Đã xong/);
+  await node.mine(); await now(seller, /Đã xong/);
   await buyer.reload(); await now(buyer, /đã nhận được ảnh/i); assert.ok(await ink(buyer, "viewer") > 150);
   step("mua bán bằng link: trang tự báo đến lượt ai, bỏ qua lock rác, tải lại trang vẫn làm tiếp được");
 
@@ -142,10 +141,10 @@ try {
   await buyer.fill("#fee-rate", "-1"); await buyer.click("#pay"); await says(buyer, "pay-status", /Mức phí phải từ 1/); await buyer.fill("#fee-rate", "2");
   assert.ok(await buyer.evaluate(() => JSON.parse(localStorage.getItem("zkcp.deals"))[0].lock === undefined), "số sai thì chưa được tạo khoản khóa");
   await buyer.click("#pay"); await now(buyer, /chờ 1 xác nhận/);
-  node.mine(5); await now(buyer, /Đang chờ người bán/);
+  await node.mine(5); await now(buyer, /Đang chờ người bán/);
   await seller.locator("#open-other").waitFor({ timeout: 40_000 }); await seller.click("#open-other"); await now(seller, /quá sát hạn/);
   assert.equal(await seller.isVisible("#claim"), false);
-  node.mine(5); await now(buyer, /lấy lại tiền ngay/);
+  await node.mine(5); await now(buyer, /lấy lại tiền ngay/);
   await buyer.click("#refund"); await now(buyer, /đã lấy lại tiền/i); await now(seller, /đã lấy lại tiền/);
   step("người bán không nhận tiền: người mua được mời lấy lại tiền đúng lúc");
 
@@ -160,13 +159,14 @@ try {
   await seller.click("summary:text('Ngừng bán')"); await seller.click("#unshare"); await now(seller, /không còn trên server/);
   const byHand = await save(buyer, () => buyer.click("#pay"), "lock4.json");
   await buyer.locator("#save-lock").waitFor();
-  node.mine(); await seller.setInputFiles("#lock-file", byHand); await now(seller, /Đến lượt bạn/);
+  await node.mine(); await seller.setInputFiles("#lock-file", byHand); await now(seller, /Đến lượt bạn/);
   await seller.click("#claim"); await now(buyer, /đã nhận được ảnh/i);
   step("server không còn giữ lần bán: người mua được nhắc gửi lock.json và vẫn xong giao dịch");
 
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
+  await node?.stop();
   server.kill();
   rmSync(dir, { recursive: true });
 }

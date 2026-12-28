@@ -112,7 +112,8 @@ Interface text is written in Vietnamese directly in the code, and the translatio
     node test/unisat.mjs <folder of the unpacked UniSat extension>
 
 - `test:e2e` needs Playwright's Chromium, or set `CHROMIUM=/usr/bin/google-chrome`. It takes about 1 minute.
-- **The tests on this branch use a fake Testnet4 chain** (`test/fake-chain.mjs`). It interprets the script and checks signatures, but it is not Bitcoin Core. The `regtest` branch runs the HTLC on a real Bitcoin Core node.
+- **The HTLC and browser tests run on a real Bitcoin Core 29 node, so Docker must be running.** `test/bitcoin-core.mjs` starts a private regtest node in a temporary container and removes it at the end. The first run downloads the image (about 60 MB). No coins are needed.
+- The app itself still runs in Testnet4 mode. The helper answers its Esplora requests from the node and only converts the address prefix (`tb1` to `bcrt1` and back). The scripts and signatures are the same on both networks.
 - `unisat.mjs` signs with the real extension, but answers in place of UniSat's server API, because that server blocks automated browsers.
 
 ## Test scenarios
