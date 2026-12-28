@@ -1,7 +1,7 @@
 import { fromHex, toHex } from "./core/bytes.js";
 import { chain } from "./core/chain.js";
 import { encrypt, hashFile, hashKey, keygen } from "./core/cipher.js";
-import { checkPrice, claimProblems, makeOffer, readLock, termsOf } from "./core/deal.js";
+import { checkMargin, checkPrice, claimProblems, makeOffer, marginOf, readLock, termsOf } from "./core/deal.js";
 import { NETWORKS, finishSpend, planSpend } from "./core/htlc.js";
 import { fromPbm, toPbm } from "./core/image.js";
 import { sellerProgress, waitText } from "./core/progress.js";
@@ -20,14 +20,14 @@ let latest = null;                                     // pi (36 MB) quá lớn 
 // ---------- Tạo lần bán ----------
 async function create() {
   if (!paint.bitmap.bits.some((b) => b)) throw new Error("Bảng vẽ đang trống. Hãy vẽ hoặc mở một ảnh trước.");
-  const priceSat = checkPrice(Number($("price").value));
+  const priceSat = checkPrice(Number($("price").value)), claimMargin = checkMargin(Number($("claim-margin").value));
   status("prove-status", () => t`Đang kết nối ví...`);
   const w = await wallet.get(), m = toPbm(paint.bitmap), k = keygen(), d = hashFile(m), h = hashKey(k), c = encrypt(k, m);
   try {
     const pi = await prover("prove", [m, k, d, h, c], (x) => {
       $("progress").hidden = false; $("progress").value = x; status("prove-status", () => t`Đang mã hóa và tạo bằng chứng: ${Math.round(100 * x)}%`);
     });
-    const offer = makeOffer({ net: NETWORK, d, h, c, claimPubkey: w.pubkey, priceSat, pi });
+    const offer = makeOffer({ net: NETWORK, d, h, c, claimPubkey: w.pubkey, priceSat, pi, claimMargin });
     sales.put({ offer, k: toHex(k), m: toHex(m), at: Date.now(), address: w.address });   // lưu k trước khi đưa offer cho ai
     latest = { h: offer.h, pi };
     status("prove-status", "");
@@ -54,6 +54,17 @@ function priceNote() {
 $("price").addEventListener("input", priceNote);
 priceNote();
 
+const SAFE_MARGIN = NETWORKS[NETWORK].claimMargin;
+function marginNote() {
+  const n = Number($("claim-margin").value);
+  try { checkMargin(n); } catch (e) { return failed("margin-note", e); }
+  if (n < SAFE_MARGIN) status("margin-note", () => t`Rủi ro: ${n} block có thể không đủ để giao dịch nhận tiền được xác nhận. Khi đó người mua có thể vừa có ảnh vừa lấy lại tiền.`, "warn");
+  else status("margin-note", () => t`Khi còn ${n} block trở xuống (${tr(waitText(n))}) là tới hạn hoàn tiền, trang sẽ không cho nhận tiền nữa, vì giao dịch có thể không kịp được xác nhận.`, "note");
+}
+$("claim-margin").addEventListener("input", marginNote);
+$("claim-margin").value = SAFE_MARGIN;
+marginNote();
+
 // ---------- Gửi cho người mua ----------
 action("share", "share-status", async () => {
   const h = current, { offer, token = newToken() } = sales.get(h);
@@ -72,6 +83,7 @@ action("resell", "share-status", () => {
   const { m, offer } = sales.get(current);
   paint.setBitmap(fromPbm(fromHex(m)));
   $("price").value = offer.priceSat; priceNote();
+  $("claim-margin").value = marginOf(offer); marginNote();
   show(null);
   $("prove").scrollIntoView({ block: "center" });
 });
@@ -160,7 +172,7 @@ function renderClaim(sale, best) {
       if ($("claim-status").dataset.from === "plan") status("claim-status", "");
     } catch (e) { failed("claim-status", e); $("claim-status").dataset.from = "plan"; }
   }
-  rows.push([t`Hạn nhận`, t`Trong ${tr(waitText(best.lock.refundHeight - NETWORKS[sale.offer.network].claimMargin - best.state.tip))} nữa. Quá hạn thì người mua lấy lại được tiền.`]);
+  rows.push([t`Hạn nhận`, t`Trong ${tr(waitText(best.lock.refundHeight - marginOf(sale.offer) - best.state.tip))} nữa. Quá hạn thì người mua lấy lại được tiền.`]);
   review("claim-review", rows);
 }
 action("claim", "claim-status", async () => {

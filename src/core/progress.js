@@ -1,6 +1,6 @@
 // Giao dịch đang ở bước nào, và đến lượt ai. Hàm thuần: nhận dữ liệu đã lưu + tình trạng blockchain, trả về điều cần nói với người dùng.
-import { claimProblems } from "./deal.js";
-import { extractKey, network } from "./htlc.js";
+import { claimProblems, marginOf } from "./deal.js";
+import { extractKey } from "./htlc.js";
 
 export const STEPS = ["Người bán gửi link", "Người mua kiểm tra và khóa tiền", "Người bán nhận tiền", "Người mua nhận ảnh"];
 const SETTLE = 120_000;                                // giao dịch vừa gửi có thể chưa hiện ngay trên máy chủ đọc blockchain
@@ -31,7 +31,7 @@ export function sellerProgress(sale, found, now = Date.now()) {
     if (funding.spend) return !extractKey(funding.spend.witness, offer.h) ? "refunded" : funding.spend.confirmations ? "claimed" : "claiming";
     if (sent && now - sent.at < SETTLE) return "claiming";
     if (!claimProblems(offer, lock, state).length) return "ready";
-    return state.tip + network(offer.network).claimMargin >= lock.refundHeight ? "late" : "confirming";
+    return state.tip + marginOf(offer) >= lock.refundHeight ? "late" : "confirming";
   };
   // Ai có link cũng gửi được lock, nên chọn cái đáng quan tâm nhất chứ không phải cái đầu tiên
   const order = ["ready", "confirming", "claiming", "claimed", "late", "empty", "refunded"];

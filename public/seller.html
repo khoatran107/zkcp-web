@@ -37,6 +37,9 @@
     <p class="note">Ảnh được mã hóa ngay trên máy bạn. Chỉ bản đã mã hóa và bằng chứng (khoảng 36 MB) được tải lên.</p>
     <progress id="progress" max="1" value="0" hidden></progress>
     <p id="prove-status" class="status"></p>
+    <details><summary>Đổi khoảng an toàn khi nhận tiền</summary>
+      <div class="stack"><label>Khoảng an toàn trước hạn hoàn tiền (block) <input id="claim-margin" type="number" min="1" max="144"></label><p id="margin-note" class="status"></p><p class="note">Người mua đặt hạn hoàn tiền dựa trên số này, nên tạo link rồi thì không đổi được nữa.</p></div>
+    </details>
     <details><summary>Không muốn tải lên server?</summary>
       <div class="stack"><p class="note">Bạn sẽ nhận hai file để tự gửi, và người mua phải gửi lại cho bạn một file. Cách này nhiều bước hơn.</p><button id="prove-files">Chỉ tạo file</button></div>
     </details>

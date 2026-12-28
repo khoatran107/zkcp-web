@@ -7,7 +7,7 @@ import { bech32 } from "@scure/base";
 import { Address, OutScript, SigHash, Transaction } from "@scure/btc-signer";
 import { concat, equal, fromHex, toHex } from "./bytes.js";
 
-// Cố ý không có mainnet: đây là bản demo.
+// Cố ý không có mainnet: đây là bản demo. refundBlocks và claimMargin chỉ là mức mặc định, tính bằng block.
 export const NETWORKS = {
   testnet4: { label: "Testnet4", bech32: "tb", refundBlocks: 144, claimMargin: 6,
     apis: ["https://blockstream.info/testnet4/api", "https://mempool.space/testnet4/api"] },

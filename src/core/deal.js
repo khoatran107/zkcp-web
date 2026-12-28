@@ -1,5 +1,5 @@
 // Hai file mà người bán và người mua gửi cho nhau, và các phép kiểm tra khi nhận.
-//   offer.json (bán -> mua): d, h, c, giá, public key nhận tiền.   lock.json (mua -> bán): khóa và hạn refund.
+//   offer.json (bán -> mua): d, h, c, giá, public key nhận tiền, khoảng an toàn.   lock.json (mua -> bán): khóa và hạn refund.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { fromHex, toHex } from "./bytes.js";
 import { parseCiphertext } from "./cipher.js";
@@ -13,9 +13,18 @@ export function checkPrice(sat) {
   return sat;
 }
 
-export function makeOffer({ net, d, h, c, claimPubkey, priceSat, pi }) {
+/** Khoảng an toàn: còn từ ngần này block trở xuống là tới hạn refund thì người bán không nhận tiền nữa. Người bán chọn khi tạo offer. */
+export const MAX_MARGIN = 144;                         // chặn trên, để offer không bắt người mua khóa tiền quá lâu
+export function checkMargin(blocks) {
+  if (!Number.isSafeInteger(blocks) || blocks < 1 || blocks > MAX_MARGIN) throw new Error(`Khoảng an toàn phải từ 1 đến ${MAX_MARGIN} block`);
+  return blocks;
+}
+/** Offer tạo từ trước khi có trường này thì dùng mức mặc định của mạng. */
+export const marginOf = (offer) => offer.claimMargin ?? network(offer.network).claimMargin;
+
+export function makeOffer({ net, d, h, c, claimPubkey, priceSat, pi, claimMargin = network(net).claimMargin }) {
   return { type: "zkcp-offer", version: 1, network: net, d: toHex(d), h: toHex(h), c: toHex(c), claimPubkey,
-    priceSat: checkPrice(priceSat), piSha256: toHex(sha256(pi)) };
+    priceSat: checkPrice(priceSat), piSha256: toHex(sha256(pi)), claimMargin: checkMargin(claimMargin) };
 }
 
 export function readOffer(text) {
@@ -23,8 +32,9 @@ export function readOffer(text) {
   if (o?.type !== "zkcp-offer" || o.version !== 1) throw new Error("Đây không phải file offer.json");
   network(o.network); fromHex(o.d, 32); fromHex(o.h, 32); fromHex(o.piSha256, 32);
   checkPubkey(o.claimPubkey); checkPrice(o.priceSat);
+  if (o.claimMargin !== undefined) checkMargin(o.claimMargin);
   if (parseCiphertext(fromHex(o.c)).nBytes !== PBM_BYTES) throw new Error("c không có kích thước của ảnh 88x88");
-  return Object.fromEntries(["type", "version", "network", "d", "h", "c", "claimPubkey", "priceSat", "piSha256"]
+  return Object.fromEntries(["type", "version", "network", "d", "h", "c", "claimPubkey", "priceSat", "piSha256", ...(o.claimMargin === undefined ? [] : ["claimMargin"])]
     .map((x) => [x, typeof o[x] === "string" && x !== "network" && x !== "type" ? o[x].toLowerCase() : o[x]]));
 }
 
@@ -56,7 +66,7 @@ export function claimProblems(offer, lock, state) {
   const problems = [];
   if (funding.utxo.value < Math.max(offer.priceSat, DUST)) problems.push("Số tiền ít hơn giá bán");
   if (funding.confirmations < 1) problems.push("Giao dịch nạp tiền chưa được xác nhận");
-  if (state.tip + network(offer.network).claimMargin >= lock.refundHeight)
+  if (state.tip + marginOf(offer) >= lock.refundHeight)
     problems.push("Quá gần hạn refund: người mua có thể vừa lấy lại tiền vừa biết k");
   return problems;
 }

@@ -43,6 +43,12 @@ test("tạo, tải lên, tải về; thử lại được, và id là SHA256 c�
   assert.equal(existsSync(join(dir, id)), false);
 });
 
+test("offer tạo từ bản cũ, chưa có claimMargin, vẫn được nhận", () => {
+  const { s } = fresh(), x = sale(), { claimMargin, ...old } = x.offer, text = JSON.stringify(old);
+  assert.equal(s.offer(s.create(text, x.token)), text);
+  assert.throws(() => s.create(JSON.stringify({ ...x.offer, claimMargin: 9999 }), x.token), status(400));
+});
+
 test("từ chối token sai, pi sai, pi thiếu, offer hỏng, id lạ", async () => {
   const { s, dir } = fresh(), x = sale(), id = s.create(x.text, x.token), bad = Buffer.from(x.pi); bad[5] ^= 1;
   await assert.rejects(put(s, id, { ...x, token: token() }), status(403));

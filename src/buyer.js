@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { equal, fromHex, toHex } from "./core/bytes.js";
 import { chain } from "./core/chain.js";
 import { decrypt, hashFile } from "./core/cipher.js";
-import { makeLock, readOffer, termsOf } from "./core/deal.js";
+import { makeLock, marginOf, readOffer, termsOf } from "./core/deal.js";
 import { NETWORKS, extractKey, finishSpend, planSpend } from "./core/htlc.js";
 import { fromPbm } from "./core/image.js";
 import { buyerProgress, waitText } from "./core/progress.js";
@@ -100,14 +100,16 @@ async function deliverLock(h) {
   if (!dealId) return false;
   try { await sendLock(dealId, lock); deals.patch(h, { lockSent: true }); return true; } catch { return false; }
 }
-const MAX_REFUND = 4320, minRefund = (offer) => NETWORKS[offer.network].claimMargin + 4;   // block; ngắn hơn thì người bán không kịp nhận
+const MAX_REFUND = 4320, minRefund = (offer) => marginOf(offer) + 4;   // block; ngắn hơn thì người bán không kịp nhận
+/** Người bán chọn khoảng an toàn dài hơn thì hạn mặc định cũng dài thêm, để họ vẫn còn chừng ấy thời gian nhận tiền. */
+function defaultRefund(offer) { const { refundBlocks, claimMargin } = NETWORKS[offer.network]; return Math.max(refundBlocks, refundBlocks - claimMargin + marginOf(offer)); }
 /** Trả về lý do hạn hoàn tiền chưa dùng được, hoặc null. */
 function refundProblem(offer) {
   const blocks = Number($("refund-blocks").value), min = minRefund(offer);
   return Number.isInteger(blocks) && blocks >= min && blocks <= MAX_REFUND ? null : `Hạn hoàn tiền phải từ ${min} đến ${MAX_REFUND} block`;
 }
 action("pay", "pay-status", async () => {
-  const h = current, { offer } = deals.get(h), net = chain(offer.network), { claimMargin } = NETWORKS[offer.network], feeRate = Number($("fee-rate").value);
+  const h = current, { offer } = deals.get(h), net = chain(offer.network), feeRate = Number($("fee-rate").value);
   if (!(feeRate >= 1 && feeRate <= 500)) throw new Error("Mức phí phải từ 1 đến 500 sat/vB");
   status("pay-status", () => t`Đang kết nối ví...`);
   const w = await wallet.get();
@@ -115,7 +117,7 @@ action("pay", "pay-status", async () => {
   if (lock) {                                          // lần trước đã chuẩn bị nhưng chưa trả tiền
     const state = await net.htlcState(lock.address, offer.priceSat);
     if (state.fundings.length) { deals.patch(h, { payTxid: state.fundings[0].utxo.txid }); chainState = state; status("pay-status", ""); return render(); }
-    if (state.tip + claimMargin >= lock.refundHeight) lock = null;   // để quá lâu, người bán sẽ không kịp nhận: làm khoản khóa mới
+    if (state.tip + marginOf(offer) >= lock.refundHeight) lock = null;   // để quá lâu, người bán sẽ không kịp nhận: làm khoản khóa mới
   }
   if (!lock) {
     const problem = refundProblem(offer);
@@ -214,7 +216,7 @@ function show(h) {
   if (h !== current) for (const id of ["pay-status", "result-status", "verify-status", "link-status"]) status(id, "");
   current = deal ? h : null; chainState = null; incoming = null;
   forgetTurn();
-  if (deal) { const box = $("refund-blocks"); box.min = minRefund(deal.offer); box.max = MAX_REFUND; box.value = NETWORKS[deal.offer.network].refundBlocks; }
+  if (deal) { const box = $("refund-blocks"); box.min = minRefund(deal.offer); box.max = MAX_REFUND; box.value = defaultRefund(deal.offer); }
   render();
 }
 $("deals").addEventListener("change", () => {

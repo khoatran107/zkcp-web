@@ -22,6 +22,7 @@ Mở từ máy khác: `ssh -L 5173:127.0.0.1:5173 vm`, rồi vào http://127.0.0
 - Hai trang dùng chung một thanh bốn bước, luôn ghi rõ đến lượt ai, và tự cập nhật từ blockchain (`src/core/progress.js`). Đóng trang rồi mở lại thì làm tiếp từ chỗ cũ.
 - Không dùng server cũng được: người bán chọn "Chỉ tạo file" và gửi `offer.json`, `pi.bin`; người mua gửi lại `lock.json`.
 - Giao diện có tiếng Việt, Anh, Trung (nút ở góc phải thanh trên cùng). Lần đầu thì theo ngôn ngữ của trình duyệt, sau đó nhớ lựa chọn.
+- Người bán chọn khoảng an toàn khi tạo offer (`claimMargin`, 1 đến 144 block, mặc định 6): gần hạn refund hơn mức đó thì trang không cho claim. Hạn refund của người mua phải dài hơn nó ít nhất 4 block.
 - PSBT gửi cho UniSat không chứa k. App nhận chữ ký về, tự kiểm tra, rồi mới ghép k.
 - Dữ liệu (k, ảnh, lock) nằm trong localStorage. Xóa dữ liệu trình duyệt trước khi claim là mất k.
 - Testnet4 đọc và gửi giao dịch qua blockstream.info, dự phòng là mempool.space (sửa ở `NETWORKS` trong `htlc.js`).

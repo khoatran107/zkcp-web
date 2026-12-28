@@ -29,6 +29,9 @@ test("người bán: từ lúc chưa có link tới lúc nhận tiền", () => {
   is(on(state(100, paid(0))), "confirming", 2, "chain");
   is(on(state(193, paid(1))), "ready", 3, "me");
   is(on(state(194, paid(1))), "late", 3, "stopped");
+  const careful = { ...bought, offer: { ...offer, claimMargin: 30 } };
+  is(on(state(169, paid(1)), careful), "ready", 3, "me");
+  is(on(state(170, paid(1)), careful), "late", 3, "stopped");
   is(on(state(100, paid(3, byKey(0)))), "claiming", 4, "chain");
   is(on(state(100, paid(3, byKey(1)))), "claimed", 5, "done");
   is(on(state(300, paid(3, byRefund))), "refunded", 3, "stopped");

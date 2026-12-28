@@ -194,8 +194,15 @@ try {
   step("người bán không nhận tiền: người mua được mời lấy lại tiền đúng lúc");
 
   // Ngừng bán, và server hỏng khi đang gửi lock
-  await pickNew(seller); const link4 = await sell();
+  await pickNew(seller); await seller.click("summary:text('Đổi khoảng an toàn')");
+  assert.equal(await seller.inputValue("#claim-margin"), "6");
+  await seller.fill("#claim-margin", "-3"); await says(seller, "margin-note", /phải từ 1 đến 144 block/); await seller.click("#prove"); await says(seller, "prove-status", /phải từ 1 đến 144 block/);
+  await seller.fill("#claim-margin", "2"); await says(seller, "margin-note", /Rủi ro: 2 block/); await otherLanguages(seller);
+  await seller.fill("#claim-margin", "20"); await says(seller, "margin-note", /còn 20 block trở xuống \(khoảng 3 giờ\)/); await otherLanguages(seller);
+  const link4 = await sell(); assert.equal((await sale()).offer.claimMargin, 20);
   await buyer.goto(link4); await buyer.reload(); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
+  assert.equal(await buyer.inputValue("#refund-blocks"), "158");   // 138 block để nhận tiền như mặc định, cộng khoảng an toàn
+  await buyer.click("summary:text('Đổi hạn hoàn tiền')"); await buyer.fill("#refund-blocks", "23"); await says(buyer, "pay-review", /phải từ 24 đến/); await buyer.fill("#refund-blocks", "24");
   await seller.click("summary:text('Ngừng bán')"); await seller.click("#unshare"); await now(seller, /không còn trên server/); await otherLanguages(seller);
   const byHand = await save(buyer, () => buyer.click("#pay"), "lock4.json");
   await buyer.locator("#save-lock").waitFor();

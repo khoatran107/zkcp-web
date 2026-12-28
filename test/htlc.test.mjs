@@ -4,7 +4,7 @@ import test from "node:test";
 import { fromHex, toHex } from "../src/core/bytes.js";
 import { chain } from "../src/core/chain.js";
 import { encrypt, hashFile, hashKey, keygen } from "../src/core/cipher.js";
-import { claimProblems, makeLock, makeOffer, readLock, readOffer, termsOf } from "../src/core/deal.js";
+import { claimProblems, makeLock, makeOffer, marginOf, readLock, readOffer, termsOf } from "../src/core/deal.js";
 import { extractKey, finishSpend, planSpend } from "../src/core/htlc.js";
 import { Bitmap, toPbm } from "../src/core/image.js";
 import { fakeChain } from "./fake-chain.mjs";
@@ -78,6 +78,19 @@ test("refund: bị từ chối trước hạn, được nhận sau hạn; ngư�
   const { spend } = (await state(x)).fundings[0];
   assert.equal(spend.txid, plan.txid);
   assert.equal(extractKey(spend.witness, x.offer.h), null);
+});
+
+test("người bán chọn khoảng an toàn; offer cũ không có trường này vẫn dùng được", async () => {
+  const { offer } = await deal(), { claimMargin, ...old } = offer, pub = newKey().pub;
+  assert.equal(claimMargin, 6);
+  assert.equal(JSON.stringify(readOffer(JSON.stringify(old))), JSON.stringify(old), "offer cũ phải giữ nguyên từng byte, vì id là mã băm của nó");
+  assert.equal(marginOf(old), 6);
+  for (const [margin, x] of [[1, { ...offer, claimMargin: 1 }], [6, old], [30, { ...offer, claimMargin: 30 }]]) {
+    const lock = makeLock(readOffer(JSON.stringify(x)), pub, 500), paid = (tip) => ({ tip, fundings: [{ utxo: { value: PRICE }, confirmations: 1, spend: null }] });
+    assert.deepEqual(claimProblems(x, lock, paid(500 - margin - 1)), []);
+    assert.match(claimProblems(x, lock, paid(500 - margin))[0], /hạn refund/);
+  }
+  for (const bad of [0, -1, 1.5, 145, "6", null]) assert.throws(() => readOffer(JSON.stringify({ ...offer, claimMargin: bad })), /Khoảng an toàn/);
 });
 
 test("file lock.json bị sửa thì người bán phát hiện", async () => {
