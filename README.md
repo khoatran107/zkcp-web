@@ -28,6 +28,26 @@ You need Node.js 24 or newer, and Chrome with the UniSat extension switched to T
 
 To try both sides yourself, open the seller page and the buyer page in two different Chrome profiles, each with its own UniSat wallet. The buyer's wallet needs a small amount of Testnet4 coins from a faucet.
 
+## Source code
+
+    server.mjs            serves the pages and the storage API
+    storage.mjs           files, access control, expiry, limits
+    public/               the three HTML pages and the CSS
+    src/core/             the protocol, independent of the interface
+      field, cipher         Poseidon, encryption, image hashing
+      zkboo                 creating and verifying pi
+      htlc, deal            script, PSBT, offer.json, lock.json
+      chain, progress       reading the blockchain; current step and whose turn it is
+    src/                  the interface
+      seller, buyer, home   the three pages
+      ui, paint, picture    shared parts, drawing board, PNG/JPG to 88×88
+      wallet, transfer      UniSat, sending files through the server
+      worker                runs the prover and verifier in the background
+      i18n, messages        language switching, translation table
+    test/                 tests
+
+Interface text is written in Vietnamese directly in the code, and the translations are in `src/messages.js`.
+
 ## How a trade works
 
 | Step | Who | What happens | Signed with |
@@ -74,14 +94,6 @@ The server keeps files in `data/deals/` (change it with `DATA_DIR`), so the two 
 - The link is `buyer.html#<id>` with `id = SHA256(offer.json)`, so the storage cannot change the price or the seller's key without being noticed.
 - k, the original image and the wallet keys are never uploaded. The seller reads locks and removes a sale with a random token, and the server only keeps the token's SHA256.
 
-## Known limits
-
-- Once the seller claims, k is public, so anyone with the link (and therefore c) can unlock the image. Each buyer should get their own link.
-- `pi` only proves that the image matches the d written in the offer. The buyer has to get d from a source they trust, separate from the link.
-- The server also delivers the page's code, so users have to trust whoever runs it, or run their own copy.
-- k, the image and the locks exist only in localStorage, and there is no backup feature yet. If the seller clears their browser data before claiming, k is lost. If the buyer loses the lock, the page cannot help them get a refund.
-- There is no button to raise the fee of a stuck transaction.
-
 ## Deploying to a server
 
 You need Docker, a domain name pointing to the server's IP, and ports 80 and 443 free and open to the internet.
@@ -93,26 +105,6 @@ You need Docker, a domain name pointing to the server's IP, and ports 80 and 443
 - `app` runs `server.mjs` and exposes no port to the outside. `caddy` listens on 80/443 and gets and renews the HTTPS certificate by itself.
 - The stored files live in the `deals` volume and survive restarts and rebuilds. `docker compose down -v` deletes that volume too.
 - To use another reverse proxy instead of Caddy, it must provide HTTPS, keep the `Host` header, append the real IP to `X-Forwarded-For` and allow 48 MB request bodies, and the app must run with `TRUST_PROXY=1`.
-
-## Source code
-
-    server.mjs            serves the pages and the storage API
-    storage.mjs           files, access control, expiry, limits
-    public/               the three HTML pages and the CSS
-    src/core/             the protocol, independent of the interface
-      field, cipher         Poseidon, encryption, image hashing
-      zkboo                 creating and verifying pi
-      htlc, deal            script, PSBT, offer.json, lock.json
-      chain, progress       reading the blockchain; current step and whose turn it is
-    src/                  the interface
-      seller, buyer, home   the three pages
-      ui, paint, picture    shared parts, drawing board, PNG/JPG to 88×88
-      wallet, transfer      UniSat, sending files through the server
-      worker                runs the prover and verifier in the background
-      i18n, messages        language switching, translation table
-    test/                 tests
-
-Interface text is written in Vietnamese directly in the code, and the translations are in `src/messages.js`.
 
 ## Tests
 
@@ -163,3 +155,11 @@ The last two tests also contain some of the fraud cases below.
 
     node --test --test-name-pattern="^refund:|offer" test/htlc.test.mjs
     node --test test/progress.test.mjs
+
+## Known limits
+
+- Once the seller claims, k is public, so anyone with the link (and therefore c) can unlock the image. Each buyer should get their own link.
+- `pi` only proves that the image matches the d written in the offer. The buyer has to get d from a source they trust, separate from the link.
+- The server also delivers the page's code, so users have to trust whoever runs it, or run their own copy.
+- k, the image and the locks exist only in localStorage, and there is no backup feature yet. If the seller clears their browser data before claiming, k is lost. If the buyer loses the lock, the page cannot help them get a refund.
+- There is no button to raise the fee of a stuck transaction.
