@@ -1,4 +1,4 @@
-// Ảnh trắng đen 88x88, 1 bit mỗi điểm. m là file PBM (P4) hoàn chỉnh: 9 byte đầu + 968 byte ảnh = 977 byte.
+// An 88x88 black-and-white image, 1 bit per pixel. m is a complete PBM (P4) file: 9 header bytes + 968 image bytes = 977 bytes.
 import { concat, utf8 } from "./bytes.js";
 
 export const SIZE = 88;

@@ -1,6 +1,6 @@
-// Hệ proof ZKBoo + Fiat-Shamir.
-// Alice chứng minh: c = Enc_k(m), SHA256(k) = h, Poseidon(m) = d mà không để lộ m, k.
-// Chỉ để học, không dùng cho sản phẩm thật.
+// The ZKBoo proof system with Fiat-Shamir.
+// Alice proves that c = Enc_k(m), SHA256(k) = h and Poseidon(m) = d without revealing m or k.
+// For learning only, not for production use.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { shake256 } from "@noble/hashes/sha3.js";
 import { concat, equal, randomBytes, utf8 } from "./bytes.js";
@@ -8,11 +8,11 @@ import { nChunks, parseCiphertext, toChunks } from "./cipher.js";
 import { Field, MULS_PER_PERM, P, keystream, pack, poseidonHash, randomField, readInt, writeInt } from "./field.js";
 
 export const ROUNDS = 137;                             // (2/3)^137 ~ 2^-80
-const ALL = (1n << BigInt(ROUNDS)) - 1n;               // mỗi dây chứa ROUNDS bit: mọi vòng chạy song song
+const ALL = (1n << BigInt(ROUNDS)) - 1n;               // each wire holds ROUNDS bits: all rounds run in parallel
 const KEY_BITS = 256;
 const MAGIC = utf8("ZKCPPI01");
 
-// ---------- Circuit SHA256: chỉ gồm XOR và AND ----------
+// ---------- SHA256 circuit: only XOR and AND ----------
 function root(n, e) {
   let lo = 0n, hi = 1n << BigInt(Math.floor(n.toString(2).length / e) + 1);
   while (lo < hi) { const mid = (lo + hi + 1n) / 2n; if (mid ** BigInt(e) <= n) lo = mid; else hi = mid - 1n; }
@@ -101,7 +101,7 @@ class VerifierGates {
   }
 }
 
-// rows[j] là chuỗi bit của vòng j. Trả về từng cột dưới dạng số ROUNDS bit (vòng 0 ở bit cao nhất).
+// rows[j] is the bit string of round j. Returns each column as a ROUNDS-bit number (round 0 in the highest bit).
 function columns(rows, nBits, pad = 0) {
   const out = new Array(nBits), limbs = new Uint32Array(Math.ceil(ROUNDS / 32));
   for (let b = 0; b < nBits; b++) {
@@ -115,7 +115,7 @@ function columns(rows, nBits, pad = 0) {
   return out;
 }
 
-function rows(cols, pad = 0) {                         // phép ngược của columns()
+function rows(cols, pad = 0) {                         // the inverse of columns()
   const out = Array.from({ length: ROUNDS }, () => new Uint8Array(Math.ceil((cols.length + pad) / 8)));
   cols.forEach((x, b) => {
     const byte = (b + pad) >> 3, bit = 0x80 >> ((b + pad) & 7);
@@ -127,7 +127,7 @@ function rows(cols, pad = 0) {                         // phép ngược của c
   return out;
 }
 
-// ---------- Phần Poseidon: các mảnh cộng mod P ----------
+// ---------- Poseidon part: additive shares mod P ----------
 class ProverField extends Field {
   parties = [0, 1, 2]; at = 0;
   constructor(tapes, views) { super(); this.tapes = tapes; this.views = views; }
@@ -157,7 +157,7 @@ class VerifierField extends Field {
 }
 
 function fieldStatement(F, chunks, keyShares, nBytes) {
-  // Ghép các bit của k (b = b0 ^ b1 ^ b2) thành một số mod P. keyShares[q] = null nếu không biết mảnh q.
+  // Combines the bits of k (b = b0 ^ b1 ^ b2) into one number mod P. For a share the verifier does not know, keyShares[q] is all zeros and is never used.
   const sums = F.parties.map(() => 0n);
   for (let b = 0; b < KEY_BITS; b++) {
     const wire = (q) => F.parties.map((p) => (p === q ? BigInt((keyShares[q][b >> 3] >> (7 - (b & 7))) & 1) : 0n));
@@ -191,8 +191,8 @@ function challenges(d, h, c, publicParts) {            // Fiat-Shamir
   return Array.from(x.digest()).filter((b) => b < 252).slice(0, ROUNDS).map((b) => b % 3);
 }
 
-// ---------- pi dưới dạng file nhị phân ----------
-// MAGIC || mỗi vòng: [3 commit | 3 mảnh h | 3 mảnh (d, c)] [2 seed | 2 mảnh k | 2 mảnh m | view bit | view mod P]
+// ---------- pi as a binary file ----------
+// MAGIC || for each round: [3 commitments | 3 shares of h | 3 shares of (d, c)] [2 seeds | 2 shares of k | 2 shares of m | bit view | mod P view]
 function layout(nBytes) {
   const n = nChunks(nBytes), nMul = countMuls(nBytes);
   const open = 192 + 96 * (n + 1), size = open + 32 + 64 + 64 * n + BIT_BYTES + 32 * nMul;
@@ -213,14 +213,14 @@ export async function prove(m, k, d, h, c, onProgress = () => {}) {
     mShares.push([s0, s1, chunks.map((x, i) => (x - s0[i] - s1[i] + 2n * P) % P)]);
   }
 
-  // Phần 1: SHA256(k), mọi vòng song song
+  // Part 1: SHA256(k), all rounds in parallel
   const G = new ProverGates([0, 1, 2].map((p) => columns(seeds.map((s) => bitTape(s[p])), N_AND)));
   const kCols = [0, 1, 2].map((p) => columns(kShares.map((s) => s[p]), KEY_BITS));
   const out = sha256Circuit(G, kCols[0].map((x, b) => [x, kCols[1][b], kCols[2][b]]));
   const hRows = [0, 1, 2].map((p) => rows(out.map((w) => w[p])));
   const bitViews = G.views.map((v) => rows(v, BIT_PAD));
 
-  // Phần 2: Poseidon, từng vòng một
+  // Part 2: Poseidon, one round at a time
   const publicParts = [], fieldViews = [];
   for (let j = 0; j < ROUNDS; j++) {
     const views = [0, 1, 2].map(() => new Uint8Array(32 * nMul));
@@ -268,14 +268,14 @@ export async function verify(d, h, c, pi, onProgress = () => {}) {
     r.fieldView = take(32 * nMul);
     if (BIT_PAD && r.bitView[0] >> (8 - BIT_PAD)) return false;
     if (![...r.fs, r.ma, r.mb, ints(r.fieldView)].every(inField)) return false;
-    // 3 mảnh đầu ra phải ghép lại thành đúng h, d, c
+    // The 3 output shares must combine to exactly h, d and c
     if (h.some((x, i) => x !== (r.hs[0][i] ^ r.hs[1][i] ^ r.hs[2][i]))) return false;
     if (expected.some((x, i) => x !== (r.fs[0][i] + r.fs[1][i] + r.fs[2][i]) % P)) return false;
     proof.push(r);
   }
   const es = challenges(d, h, c, proof.map((r) => r.public));
 
-  // Phần 1: tính lại SHA256(k)
+  // Part 1: recompute SHA256(k)
   const one = [0, 2].map((x) => es.reduce((acc, e) => (acc << 1n) | (e === x ? 1n : 0n), 0n));
   const G = new VerifierGates(columns(proof.map((r) => bitTape(r.sa)), N_AND), columns(proof.map((r) => bitTape(r.sb)), N_AND),
     columns(proof.map((r) => r.bitView), N_AND, BIT_PAD), one);
@@ -284,13 +284,13 @@ export async function verify(d, h, c, pi, onProgress = () => {}) {
   const [hA, hB] = [0, 1].map((p) => rows(out.map((w) => w[p])));
   const bitViewA = rows(G.viewA, BIT_PAD);
 
-  // Phần 2: tính lại Poseidon, rồi đối chiếu niêm phong
+  // Part 2: recompute Poseidon, then check the commitments
   for (let j = 0; j < ROUNDS; j++) {
     const r = proof[j], e = es[j], f = (e + 1) % 3;
     if (!equal(hA[j], r.hs[e]) || !equal(hB[j], r.hs[f])) return false;
     const F = new VerifierField(e, fieldTape(r.sa, nMul), fieldTape(r.sb, nMul), r.fieldView, nMul);
     const shares = [new Uint8Array(32), new Uint8Array(32), new Uint8Array(32)];
-    shares[e] = r.ka; shares[f] = r.kb;                // mảnh thứ ba Bob không biết
+    shares[e] = r.ka; shares[f] = r.kb;                // Bob does not know the third share
     const f2 = fieldStatement(F, r.ma.map((x, i) => [x, r.mb[i]]), shares, nBytes);
     if (f2.some(([a, b], i) => a !== r.fs[e][i] || b !== r.fs[f][i])) return false;
     if (!equal(commit(r.sa, r.ka, r.mBytes[0], bitViewA[j], F.viewA), r.commits[e])) return false;

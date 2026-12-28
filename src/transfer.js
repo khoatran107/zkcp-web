@@ -1,4 +1,4 @@
-// Gửi file qua kho tạm trên server. Không tin server: id là SHA256 của offer, còn pi được đối chiếu với piSha256 khi kiểm tra.
+// Exchanges files through the server's temporary storage. The server is not trusted: id is the SHA256 of the offer, and pi is compared with piSha256 during verification.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { randomBytes, toHex, utf8 } from "./core/bytes.js";
 import { readOffer } from "./core/deal.js";
@@ -19,7 +19,7 @@ async function call(path, options) {
 export async function uploadDeal(offer, pi, token, onProgress) {
   const id = dealIdOf(offer);
   await call("", { method: "POST", headers: auth(token), body: JSON.stringify(offer) });
-  const { expiresAt } = await new Promise((resolve, reject) => {             // fetch không báo được tiến độ tải lên
+  const { expiresAt } = await new Promise((resolve, reject) => {             // fetch cannot report upload progress
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", `/api/deals/${id}/pi`);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
@@ -31,7 +31,7 @@ export async function uploadDeal(offer, pi, token, onProgress) {
   return { id, expiresAt };
 }
 
-/** Người mua dán link vào ô: trả về id, hoặc báo rõ vì sao không dùng được. */
+/** The buyer pastes a link: returns the id, or says clearly why the link cannot be used. */
 export function idFromLink(text) {
   const link = text.trim();
   if (!link) throw new Error("Hãy dán link người bán gửi cho bạn");

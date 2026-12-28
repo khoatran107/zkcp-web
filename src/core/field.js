@@ -1,4 +1,4 @@
-// Số học mod P (BN254) và Poseidon.
+// Arithmetic mod P (BN254) and Poseidon.
 import { randomBytes } from "./bytes.js";
 
 export const P = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
@@ -13,7 +13,7 @@ export function readInt(bytes, at = 0, length = 32) {
   return x;
 }
 
-export function writeInt(bytes, at, x) {               // 32 byte, big-endian
+export function writeInt(bytes, at, x) {               // 32 bytes, big-endian
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let i = 24; i >= 0; i -= 8) { view.setBigUint64(at + i, BigInt.asUintN(64, x)); x >>= 64n; }
 }
@@ -27,7 +27,7 @@ export function pack(numbers) {
 export function randomField() {
   for (;;) {
     const b = randomBytes(32);
-    b[0] &= 0x3f;                                      // 254 bit, loại nếu >= P để phân bố đều
+    b[0] &= 0x3f;                                      // 254 bits, rejected if >= P to keep the distribution uniform
     const x = readInt(b);
     if (x < P) return x;
   }
@@ -66,8 +66,8 @@ function poseidonConstants() {
 }
 export const [RC, MDS] = poseidonConstants();
 
-// F là "cách tính": PlainField tính thường; Prover/VerifierField tính trên các mảnh.
-// Mỗi giá trị là một mảng, mỗi phần tử là mảnh của một người.
+// F is "how to compute": Field computes in the clear; ProverField and VerifierField compute on shares.
+// Each value is an array, and each element is one party's share.
 export function permute(F, state) {
   const zero = F.parties.indexOf(0), n = F.parties.length;
   const pow5 = (x) => { const x2 = F.mul(x, x); return F.mul(F.mul(x2, x2), x); };

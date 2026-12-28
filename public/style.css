@@ -4,7 +4,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
 html { scroll-padding-top: 80px; }
-/* Chờ chọn xong ngôn ngữ rồi mới hiện chữ, khỏi nháy từ tiếng này sang tiếng khác. Mã không tải được thì vẫn hiện sau 0,8 giây. */
+/* Wait for the language to be chosen before showing text, so it does not flash from one language to another. If the script fails to load, the text still appears after 0.8 seconds. */
 html:not([data-ready]) body { animation: show 0s .8s backwards; } @keyframes show { from { visibility: hidden; } }
 header { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; min-height: 62px; padding: 8px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
 .wallet { margin-left: auto; display: flex; align-items: center; gap: 12px; white-space: nowrap; } .net { font-size: 14px; color: var(--dim); }

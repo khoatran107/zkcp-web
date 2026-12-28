@@ -1,16 +1,16 @@
-// Đọc blockchain và gửi giao dịch qua API công khai kiểu Esplora.
+// Reads the blockchain and broadcasts transactions through public Esplora-style APIs.
 import { NETWORKS } from "./htlc.js";
 
 export function chain(name) {
   const roots = NETWORKS[name].apis;
   async function call(path, body) {
     let res;
-    for (const root of roots) {                        // không kết nối được thì thử máy chủ kế tiếp
+    for (const root of roots) {                        // if one server is unreachable, try the next
       try {
         res = await fetch(root + path, { signal: AbortSignal.timeout(15_000),
           ...(body === undefined ? {} : { method: "POST", body, headers: { "Content-Type": "text/plain" } }) });
         break;
-      } catch { /* thử tiếp */ }
+      } catch { /* try the next one */ }
     }
     if (!res) throw new Error(`Không kết nối được tới ${name}`);
     const text = await res.text();
@@ -21,7 +21,7 @@ export function chain(name) {
   return {
     tip: async () => Number(await call("/blocks/tip/height")),
     broadcast: (hex) => call("/tx", hex),
-    /** Tình trạng của HTLC: UTXO nạp vào, và giao dịch đã tiêu nó (nếu có). */
+    /** State of the HTLC: the UTXOs that fund it, and the transaction that spent each one (if any). */
     async htlcState(address, minSat) {
       const [txs, tip] = await Promise.all([json(`/address/${address}/txs`), this.tip()]);
       const conf = (tx) => (tx.status.confirmed ? tip - tx.status.block_height + 1 : 0);
@@ -33,7 +33,7 @@ export function chain(name) {
         fundings.push({ utxo: { txid: tx.txid, vout, value: o.value }, confirmations: conf(tx),
           spend: spender ? { txid: spender.txid, witness: input.witness ?? [], confirmations: conf(spender) } : null });
       });
-      // Ưu tiên khoản chưa bị tiêu, rồi khoản có nhiều xác nhận nhất
+      // Unspent fundings first, then the ones with the most confirmations
       fundings.sort((a, b) => !!a.spend - !!b.spend || b.confirmations - a.confirmations);
       return { tip, fundings };
     },

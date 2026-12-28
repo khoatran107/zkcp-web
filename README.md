@@ -8,7 +8,7 @@ A seller and a buyer exchange an 88×88 black-and-white image for bitcoin, with 
 
 This is a learning demo of a *zero-knowledge contingent payment*. It only runs on **Bitcoin Testnet4** with the **UniSat** wallet. The cryptography is written from scratch and has not been audited, so do not use it with real money.
 
-The source strings and code comments are in Vietnamese. This README uses the English button labels.
+The interface strings in the source code are in Vietnamese. This README uses the English button labels.
 
 ## Team
 
@@ -123,7 +123,7 @@ Interface text is written in Vietnamese directly in the code, and the translatio
 
 ## Test scenarios
 
-Test names are in Vietnamese; the tables below describe what each one checks. They cover the protocol without a browser: the whole-trade test runs the real prover, verifier, `server.mjs` and Bitcoin Core, and signs with the same library as UniSat. The web pages and signing with the UniSat extension have no automated tests.
+The tables below describe what the tests check. They cover the protocol without a browser: the whole-trade test runs the real prover, verifier, `server.mjs` and Bitcoin Core, and signs with the same library as UniSat. The web pages and signing with the UniSat extension have no automated tests.
 
 ### Successful trade
 

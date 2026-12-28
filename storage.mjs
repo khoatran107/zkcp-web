@@ -1,6 +1,6 @@
-// Kho tạm trên đĩa để người bán và người mua gửi file cho nhau. Mỗi lần bán là một thư mục <id>/:
-//   offer.json, token (SHA256 của token người bán), pi.bin, lock-<sha256>.json
-// id = SHA256(offer.json) nên server không thể sửa offer mà người mua không biết. k và ảnh gốc không bao giờ lên đây.
+// Temporary on-disk storage for the seller and the buyer to exchange files. Each sale is a folder <id>/:
+//   offer.json, token (SHA256 of the seller's token), pi.bin, lock-<sha256>.json
+// id = SHA256(offer.json), so the server cannot change the offer without the buyer noticing. k and the original image never get here.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { readLock, readOffer } from "./src/core/deal.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 export const LIMITS = { piBytes: 48 * 2 ** 20, offerBytes: 16_384, lockBytes: 2048, locks: 10, totalBytes: 5 * 2 ** 30,
-  piTtl: DAY, dealTtl: 35 * DAY };                     // hạn refund dài nhất khoảng 30 ngày nên offer và lock giữ 35 ngày
+  piTtl: DAY, dealTtl: 35 * DAY };                     // the longest refund deadline is about 30 days, so offers and locks are kept for 35 days
 
 const sha256 = (x) => createHash("sha256").update(x).digest("hex");
 const fail = (message, status) => Object.assign(new Error(message), { status });
@@ -17,17 +17,17 @@ const valid = (read) => { try { return read(); } catch (e) { throw fail(e.messag
 
 export function storage(root, options = {}) {
   const max = { ...LIMITS, ...options.limits }, now = options.now ?? Date.now;
-  const uploading = new Map();                         // id -> số byte đã giữ chỗ
+  const uploading = new Map();                         // id -> number of bytes reserved
   const file = (id, name) => join(root, id, name);
   const ids = () => (existsSync(root) ? readdirSync(root).filter((x) => /^[0-9a-f]{64}$/.test(x)) : []);
   const lockNames = (id) => readdirSync(join(root, id)).filter((x) => /^lock-[0-9a-f]{64}\.json$/.test(x));
   const age = (path) => now() - statSync(path).mtimeMs;
 
-  /** Tính từ lock mới nhất, để người bán còn kịp lấy lock được gửi muộn. */
+  /** Counted from the newest lock, so the seller still has time to fetch a lock that was sent late. */
   const dealExpired = (id) => Math.min(...["offer.json", ...lockNames(id)].map((x) => age(file(id, x)))) > max.dealTtl;
   const hasPi = (id) => existsSync(file(id, "pi.bin")) && age(file(id, "pi.bin")) <= max.piTtl;
 
-  function write(path, data) {                         // ghi file tạm rồi đổi tên, không bao giờ để lộ file dở dang
+  function write(path, data) {                         // write a temporary file, then rename it, so a half-written file is never visible
     const tmp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
     writeFileSync(tmp, data, { mode: 0o600 });
     renameSync(tmp, path);
@@ -50,7 +50,7 @@ export function storage(root, options = {}) {
   const offerOf = (id) => readOffer(readFileSync(file(id, "offer.json"), "utf8"));
 
   return {
-    /** Gọi lại với cùng offer và token thì trả về cùng id, để người bán thử lại được khi mất mạng. */
+    /** Calling again with the same offer and token returns the same id, so the seller can retry after a network failure. */
     create(text, token) {
       if (!/^[0-9a-f]{64}$/.test(token ?? "")) throw fail("Thiếu token người bán", 401);
       if (Buffer.byteLength(text) > max.offerBytes) throw fail("offer.json quá lớn", 413);
@@ -64,7 +64,7 @@ export function storage(root, options = {}) {
       needSpace(Buffer.byteLength(text));
       mkdirSync(join(root, id), { recursive: true, mode: 0o700 });
       write(file(id, "token"), sha256(token));
-      write(file(id, "offer.json"), text);             // ghi sau cùng: có offer.json tức là đã tạo xong
+      write(file(id, "offer.json"), text);             // written last: if offer.json exists, creation is complete
       return id;
     },
     offer: (id) => readFileSync(file(find(id), "offer.json"), "utf8"),
@@ -84,12 +84,12 @@ export function storage(root, options = {}) {
           for await (const chunk of stream) {
             if ((got += chunk.length) > size) throw fail("pi dài hơn Content-Length", 400);
             hash.update(chunk);
-            await out.writeFile(chunk);                // ghi tiếp từ vị trí hiện tại, và chờ đĩa
+            await out.writeFile(chunk);                // continue from the current position, and wait for the disk
           }
         } finally { await out.close(); }
         if (got !== size) throw fail("pi chưa tải lên đủ", 400);
         if (hash.digest("hex") !== piSha256) throw fail("pi không khớp với piSha256 trong offer.json", 400);
-        find(id);                                      // có thể đã bị xóa trong lúc tải lên
+        find(id);                                      // may have been removed during the upload
         renameSync(tmp, file(id, "pi.bin"));
       } finally { uploading.delete(id); rmSync(tmp, { force: true }); }
     },
@@ -111,7 +111,7 @@ export function storage(root, options = {}) {
     locks: (id, token) => lockNames(owned(id, token)).map((x) => JSON.parse(readFileSync(file(id, x), "utf8"))),
     remove(id, token) { rmSync(join(root, owned(id, token)), { recursive: true }); },
 
-    /** Xóa những gì đã hết hạn. Chỉ đụng tới thư mục do kho này tạo. */
+    /** Deletes whatever has expired. Only touches folders created by this storage. */
     sweep() {
       for (const id of ids()) {
         if (uploading.has(id)) continue;
@@ -123,7 +123,7 @@ export function storage(root, options = {}) {
   };
 }
 
-/** Giới hạn số lần gọi mỗi giờ theo khóa (IP). */
+/** Limits the number of calls per hour for each key (IP). */
 export function rateLimit(perHour, now = Date.now) {
   let hits = new Map(), started = now();
   return (key) => {

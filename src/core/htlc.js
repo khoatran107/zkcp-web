@@ -1,13 +1,13 @@
 // Bitcoin HTLC (P2WSH):
-//   IF    SHA256(k) = h  và chữ ký người bán      (claim)
-//   ELSE  đã đến refundHeight và chữ ký người mua (refund)
+//   IF    SHA256(k) = h  and the seller's signature         (claim)
+//   ELSE  refundHeight reached and the buyer's signature    (refund)
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bech32 } from "@scure/base";
 import { Address, OutScript, SigHash, Transaction } from "@scure/btc-signer";
 import { concat, equal, fromHex, toHex } from "./bytes.js";
 
-// Cố ý không có mainnet: đây là bản demo. refundBlocks và claimMargin chỉ là mức mặc định, tính bằng block.
+// Mainnet is left out on purpose: this is a demo. refundBlocks and claimMargin are only defaults, counted in blocks.
 export const NETWORKS = {
   testnet4: { label: "Testnet4", bech32: "tb", refundBlocks: 144, claimMargin: 6,
     apis: ["https://blockstream.info/testnet4/api", "https://mempool.space/testnet4/api"] },
@@ -22,11 +22,11 @@ export function network(name) {
 
 export function checkPubkey(hex) {
   const pub = fromHex(hex, 33);
-  secp256k1.Point.fromBytes(pub);                      // ném lỗi nếu không nằm trên đường cong
+  secp256k1.Point.fromBytes(pub);                      // throws if the point is not on the curve
   return pub;
 }
 
-function pushNumber(n) {                               // số nguyên dương kiểu script, dạng ngắn nhất
+function pushNumber(n) {                               // positive script integer, in its shortest form
   if (!Number.isSafeInteger(n) || n < 17 || n >= 500_000_000) throw new Error("Chiều cao block không hợp lệ");
   const bytes = [];
   for (; n; n = Math.floor(n / 256)) bytes.push(n % 256);
@@ -34,7 +34,7 @@ function pushNumber(n) {                               // số nguyên dương k
   return Uint8Array.of(bytes.length, ...bytes);
 }
 
-/** terms = { network, h, claimPubkey, refundPubkey, refundHeight } (khóa và h ở dạng hex) */
+/** terms = { network, h, claimPubkey, refundPubkey, refundHeight } (keys and h in hex) */
 export function htlc(terms) {
   const OP = { IF: 0x63, ELSE: 0x67, ENDIF: 0x68, DROP: 0x75, EQUALVERIFY: 0x88, SHA256: 0xa8, CHECKSIG: 0xac, CLTV: 0xb1 };
   const script = concat(
@@ -53,7 +53,7 @@ function checkAddress(address, net) {
   catch { throw new Error(`Địa chỉ nhận không hợp lệ trên ${net}`); }
 }
 
-// ---------- Tiêu HTLC: app dựng PSBT, ví (UniSat) ký, app ghép scriptWitness ----------
+// ---------- Spending the HTLC: the app builds the PSBT, the wallet (UniSat) signs, the app assembles scriptWitness ----------
 /** plan = { kind: "claim" | "refund", terms, utxo, destination, feeRate } */
 export function planSpend(plan) {
   const { kind, terms, utxo, destination, feeRate } = plan;
@@ -68,7 +68,7 @@ export function planSpend(plan) {
     tx.addOutput({ script: output, amount: amount - fee });
     return tx;
   };
-  const sample = build(0n);                            // chữ ký dài nhất 72 byte, dùng để tính phí
+  const sample = build(0n);                            // the longest signature is 72 bytes, used to compute the fee
   sample.updateInput(0, { finalScriptWitness: witness(kind, new Uint8Array(72), new Uint8Array(32), script) }, true);
   const vsize = sample.vsize, fee = Math.ceil(vsize * feeRate);
   if (utxo.value - fee < DUST) throw new Error("Số tiền trong HTLC quá nhỏ so với phí");
@@ -79,7 +79,7 @@ export function planSpend(plan) {
 
 const witness = (kind, sig, k, script) => (kind === "claim" ? [sig, k, Uint8Array.of(1), script] : [sig, new Uint8Array(), script]);
 
-/** Lấy chữ ký từ PSBT ví trả về, kiểm tra trên giao dịch của CHÍNH app, rồi mới ghép k vào. */
+/** Takes the signature from the PSBT the wallet returned, checks it against the app's OWN transaction, and only then adds k. */
 export function finishSpend(plan, signedPsbt, k) {
   const pub = fromHex(plan.pubkey, 33);
   const signed = Transaction.fromPSBT(fromHex(signedPsbt.trim()), { allowUnknownInputs: true });
@@ -87,7 +87,7 @@ export function finishSpend(plan, signedPsbt, k) {
   if (!sig) throw new Error("Ví không trả về chữ ký của public key trong HTLC");
   const sighash = plan.tx.preimageWitnessV0(0, plan.script, SigHash.ALL, plan.amount);
   let ok = false;
-  try { ok = sig.at(-1) === SigHash.ALL && secp256k1.verify(sig.slice(0, -1), sighash, pub, { prehash: false, format: "der" }); } catch { /* sai định dạng */ }
+  try { ok = sig.at(-1) === SigHash.ALL && secp256k1.verify(sig.slice(0, -1), sighash, pub, { prehash: false, format: "der" }); } catch { /* malformed */ }
   if (!ok) throw new Error("Chữ ký của ví không khớp với giao dịch này");
   if (plan.kind === "claim" && !equal(sha256(k), fromHex(plan.h, 32))) throw new Error("SHA256(k) khác h");
   const tx = plan.tx.clone();
@@ -95,7 +95,7 @@ export function finishSpend(plan, signedPsbt, k) {
   return toHex(tx.extract());
 }
 
-/** Tìm k trong witness của giao dịch đã tiêu HTLC. Trả về null nếu đó là refund. */
+/** Finds k in the witness of the transaction that spent the HTLC. Returns null if it was a refund. */
 export function extractKey(witness, h) {
   for (const item of witness) if (item.length === 64 && toHex(sha256(fromHex(item))) === h) return fromHex(item);
   return null;

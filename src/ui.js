@@ -1,4 +1,4 @@
-// Phần dùng chung của hai trang.
+// Parts shared by both pages.
 
 import { NETWORKS } from "./core/htlc.js";
 import { STEPS } from "./core/progress.js";
@@ -11,7 +11,7 @@ export const $ = (id) => document.getElementById(id);
 export const short = (s) => (s.length > 24 ? `${s.slice(0, 12)}…${s.slice(-8)}` : s);
 export const sats = (n) => `${number(n)} sat`;
 
-/** Ghi chữ vào phần tử. `text` là hàm thì được gọi lại khi đổi ngôn ngữ, để câu đang hiện cũng đổi theo. */
+/** Writes text into an element. If `text` is a function, it is called again when the language changes, so the visible text changes too. */
 const written = new Map();
 export function say(id, text) { written.set(id, text); $(id).textContent = typeof text === "function" ? text() : text; }
 window.addEventListener("lang", () => { for (const [id, text] of written) say(id, text); });
@@ -32,12 +32,12 @@ async function copyText(value) {
   }
 }
 
-// Bấm vào phần tử có data-copy="id" (nút, hoặc chính ô đó) thì chép nội dung của phần tử id, và báo kết quả trên nút
-document.addEventListener("mousedown", (event) => { if (event.target.matches("input[data-copy]")) event.preventDefault(); });   // không bôi đen ô
+// Clicking an element with data-copy="id" (a button, or the field itself) copies the content of element id, and shows the result on the button
+document.addEventListener("mousedown", (event) => { if (event.target.matches("input[data-copy]")) event.preventDefault(); });   // don't select the field's text
 document.addEventListener("click", async (event) => {
   const clicked = event.target.closest("[data-copy]");
   if (!clicked) return;
-  if (clicked.matches("input")) clicked.blur();        // bấm vào nhãn của ô cũng làm ô được chọn
+  if (clicked.matches("input")) clicked.blur();        // clicking the field's label focuses the field too
   const button = document.querySelector(`button[data-copy="${clicked.dataset.copy}"]`);
   const from = $(button.dataset.copy);
   button.label ??= [...button.childNodes];
@@ -46,7 +46,7 @@ document.addEventListener("click", async (event) => {
   setTimeout(() => button.replaceChildren(...button.label), 1500);
 });
 
-// Nút chọn file tự làm (nút của trình duyệt hiện chữ theo ngôn ngữ máy): ghi tên file đã chọn ra bên cạnh
+// Custom file button (the browser's own button uses the system language): shows the chosen file name next to it
 document.addEventListener("change", ({ target }) => {
   const name = target.type === "file" && document.querySelector(`.file-name[data-for="${target.id}"]`);
   if (name && target.files[0]) name.textContent = target.files[0].name;
@@ -54,15 +54,15 @@ document.addEventListener("change", ({ target }) => {
 
 let working = 0;
 export const busy = () => working > 0;
-function setBusy(change) {                             // không cho đổi giao dịch khi một việc đang chạy dở
+function setBusy(change) {                             // no switching deals while something is still running
   working += change;
   if ($("deals")) $("deals").disabled = busy();
   window.onbeforeunload = busy() ? (e) => e.preventDefault() : null;
 }
-// UniSat trả mã 4001 khi người dùng bấm Hủy hoặc đóng cửa sổ ký
+// UniSat returns code 4001 when the user presses Cancel or closes the signing window
 const explain = (e) => (e?.code === 4001 ? t`Bạn đã hủy trong ví, chưa có gì thay đổi. Bấm lại khi sẵn sàng.` : tr(e?.message ?? String(e)));
 
-/** Gắn việc cho nút: khóa nút khi đang chạy, hiện lỗi vào ô trạng thái. */
+/** Wires an action to a button: disables the button while it runs, and shows errors in the status field. */
 export function action(button, statusId, work) {
   $(button).addEventListener("click", async () => {
     $(button).disabled = true; setBusy(1);
@@ -90,20 +90,20 @@ export async function pickedFile(id, label) {
 }
 export const pickedText = async (id, label) => new TextDecoder().decode(await pickedFile(id, label));
 
-/** Danh sách lưu trong localStorage, tra theo h. */
+/** A list kept in localStorage, looked up by h. */
 export function store(slot) {
   const raw = () => JSON.parse(localStorage.getItem(slot)) ?? [], save = (list) => localStorage.setItem(slot, JSON.stringify(list));
-  const all = () => raw().filter((x) => Object.hasOwn(NETWORKS, x.offer.network));   // giao dịch của mạng khác: không hiện, nhưng cũng không xóa
+  const all = () => raw().filter((x) => Object.hasOwn(NETWORKS, x.offer.network));   // deals from other networks: not shown, but not deleted either
   return {
     all,
     get: (h) => all().find((x) => x.offer.h === h) ?? null,
     put(item) { save([item, ...raw().filter((x) => x.offer.h !== item.offer.h)]); return item; },
-    /** Chỉ sửa vài trường của bản mới nhất, để việc chạy nền không ghi đè lên thứ vừa lưu. */
+    /** Changes only some fields of the latest version, so background work does not overwrite what was just saved. */
     patch(h, changes) { save(raw().map((x) => (x.offer.h === h ? { ...x, ...changes } : x))); },
   };
 }
 
-/** Bảng tên - giá trị. Mỗi dòng là [tên, giá trị, link?]. */
+/** A name-value table. Each row is [name, value, link?]. */
 export function review(id, rows) {
   $(id).replaceChildren(...rows.flatMap(([name, value, href]) => {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
@@ -114,7 +114,7 @@ export function review(id, rows) {
   }));
 }
 
-// Chờ xác nhận hay chờ người kia có thể mất hàng giờ: cho phép báo khi người dùng đang ở tab khác
+// Waiting for a confirmation or for the other side can take hours: allow notifications while the user is in another tab
 const canNotify = () => "Notification" in window && window.isSecureContext;
 $("notify")?.addEventListener("click", async () => { await Notification.requestPermission(); $("notify").hidden = true; });
 let lastTurn = null;
@@ -123,18 +123,18 @@ function notify(p) {
   lastTurn = p.turn;
   $("notify").hidden = !(waiting && canNotify() && Notification.permission === "default");
   if (!news || !document.hidden || !canNotify() || Notification.permission !== "granted") return;
-  try { const n = new Notification("ZKCP", { body: tr(p.text) }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* trình duyệt trên Android không cho tạo kiểu này */ }
+  try { const n = new Notification("ZKCP", { body: tr(p.text) }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* browsers on Android do not allow creating them this way */ }
 }
-/** Gọi khi đổi sang giao dịch khác, để lần hiển thị đầu tiên không bị coi là tin mới. */
+/** Called when switching to another deal, so the first render is not treated as news. */
 export const forgetTurn = () => { lastTurn = null; };
-/** Sau khi một bước hoàn tất, màn hình đổi hẳn: đưa thanh tiến độ vào tầm mắt nếu nó đang khuất. */
+/** The screen changes completely after a step is done: scroll the progress bar into view if it is hidden. */
 export const revealProgress = () => $("progress-box").scrollIntoView({ block: "nearest" });
 
-/** Thanh bốn bước và câu "đến lượt ai" ở đầu trang. */
+/** The four-step bar and the "whose turn" sentence at the top of the page. */
 export function showProgress(p) {
   const badge = tr({ me: "Đến lượt bạn", seller: "Đang chờ người bán", buyer: "Đang chờ người mua", chain: "Đang chờ mạng Bitcoin", done: "Đã xong", stopped: "Đã dừng" }[p.turn]), text = tr(p.text);
   const key = JSON.stringify([p.step, p.turn, badge, text]);
-  if ($("now").dataset.key === key) return;            // không vẽ lại khi không đổi, để trình đọc màn hình khỏi đọc lặp
+  if ($("now").dataset.key === key) return;            // don't redraw when nothing changed, so screen readers don't repeat it
   $("now").dataset.key = key;
   notify(p);
   $("steps").replaceChildren(...STEPS.map((name, i) => {
@@ -150,7 +150,7 @@ export function showProgress(p) {
   document.title = `${p.turn === "me" ? "● " : ""}${badge} · ZKCP`;
 }
 
-/** Danh sách giao dịch đã lưu trên máy này. */
+/** The list of deals saved on this device. */
 export function showPicker(items, selected, fresh) {
   $("picker").hidden = !items.length;
   $("deals").replaceChildren(new Option(fresh, ""), ...items.map((x) => new Option([sats(x.offer.priceSat),
@@ -159,7 +159,7 @@ export function showPicker(items, selected, fresh) {
   $("deals").value = selected ?? "";
 }
 
-/** Chạy `work` đều đặn (thưa hơn khi ở tab khác), và ngay khi một việc vừa xong. work trả về false nếu không có gì để cập nhật. */
+/** Runs `work` regularly (less often in a background tab), and right after an action finishes. work returns false if there is nothing to update. */
 export function autoRefresh(work) {
   let running = false, last = 0;
   async function run() {
@@ -178,7 +178,7 @@ export function autoRefresh(work) {
   return run;
 }
 
-/** Khung xem ảnh 88x88 điểm, vừa khít ảnh. */
+/** Image viewer of 88x88 pixels, exactly the size of the image. */
 export class ImageViewer {
   static SIZE = 88;
   constructor(id) { this.canvas = $(id); this.canvas.width = this.canvas.height = ImageViewer.SIZE; this.show(null); }
@@ -196,7 +196,7 @@ export class ImageViewer {
 }
 
 
-/** Kết nối ví. Không cần kết nối trước: việc nào cần ví sẽ tự kết nối. */
+/** Wallet connection. Connecting first is not required: any action that needs the wallet connects by itself. */
 export function walletBar() {
   let wallet = null;
   const hint = () => { if (wallet) $("copy-address").title = t`${wallet.name}: ${wallet.address}\nBấm để chép địa chỉ`; };
@@ -221,7 +221,7 @@ export function walletBar() {
   return { get };
 }
 
-/** Chạy prove/verify trong Web Worker để trang không bị đứng. */
+/** Runs prove/verify in a Web Worker so the page does not freeze. */
 export function prover(op, args, onProgress) {
   return new Promise((resolve, reject) => {
     const worker = new Worker("/dist/worker.js", { type: "module" });

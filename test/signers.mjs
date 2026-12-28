@@ -9,7 +9,7 @@ export function newKey() {
 }
 export const addressOf = (key) => bitcoin.payments.p2wpkh({ pubkey: Buffer.from(key.pub, "hex"), network: bitcoin.networks.testnet }).address;
 
-/** Ký bất chấp khóa có thuộc script hay không, để thử những giao dịch gian lận. */
+/** Signs whether or not the key belongs to the script, to try fraudulent transactions. */
 export function signAnyway(psbtHex, key) {
   const tx = Transaction.fromPSBT(fromHex(psbtHex), { allowUnknownInputs: true }), { witnessScript, witnessUtxo } = tx.getInput(0);
   const der = secp256k1.sign(tx.preimageWitnessV0(0, witnessScript, SigHash.ALL, witnessUtxo.amount), fromHex(key.priv), { prehash: false, format: "der" });
@@ -17,7 +17,7 @@ export function signAnyway(psbtHex, key) {
   return toHex(tx.toPSBT());
 }
 
-/** Ký đúng cách UniSat làm với input không phải Taproot: Psbt.fromHex -> signInput -> toHex. */
+/** Signs the way UniSat does for non-Taproot inputs: Psbt.fromHex -> signInput -> toHex. */
 export function signAsUnisat(psbtHex, key) {
   const psbt = bitcoin.Psbt.fromHex(psbtHex, { network: bitcoin.networks.testnet });
   psbt.signInput(0, { publicKey: Buffer.from(key.pub, "hex"),

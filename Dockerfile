@@ -13,7 +13,7 @@ COPY package.json server.mjs storage.mjs ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/src ./src
 COPY --from=build /app/public ./public
-# Volume mới sẽ lấy quyền của thư mục này, nên user node ghi được
+# A new volume takes this folder's permissions, so the node user can write to it
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data

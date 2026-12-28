@@ -1,4 +1,4 @@
-// Bảng vẽ 88x88 trắng đen. Tự lưu vào localStorage sau mỗi nét (968 byte, khoảng 1.3 KB dạng base64).
+// 88x88 black-and-white drawing board. Saves itself to localStorage after every stroke (968 bytes, about 1.3 KB as base64).
 import { Bitmap, SIZE } from "./core/image.js";
 import { $ } from "./ui.js";
 
@@ -31,7 +31,7 @@ export class Paint {
     edit("clear", () => this.bitmap.bits.fill(0));
     edit("invert", () => this.bitmap.bits.forEach((b, i, all) => { all[i] = ~b; }));
     $("undo").addEventListener("click", () => { const bits = this.undo.pop(); if (bits) { this.bitmap.bits.set(bits); this.draw(); this.save(); } });
-    document.addEventListener("keydown", (e) => {       // Ctrl+Z, trừ khi đang gõ trong ô nhập
+    document.addEventListener("keydown", (e) => {       // Ctrl+Z, except while typing in an input field
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.closest("input, textarea") && this.canvas.offsetParent) { e.preventDefault(); $("undo").click(); }
     });
     this.draw();
@@ -68,6 +68,6 @@ export class Paint {
   save() { localStorage.setItem(SLOT, btoa(String.fromCharCode(...this.bitmap.bits))); this.onChange(this.bitmap); }
   load() {
     try { return new Bitmap(SIZE, SIZE, Uint8Array.from(atob(localStorage.getItem(SLOT)), (c) => c.charCodeAt(0))); }
-    catch { return null; }                             // chưa có hoặc hỏng thì bắt đầu ảnh trắng
+    catch { return null; }                             // missing or corrupted: start with a blank image
   }
 }

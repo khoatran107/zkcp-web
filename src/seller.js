@@ -13,11 +13,11 @@ import { dealIdOf, fetchLocks, linkOf, newToken, removeDeal, uploadDeal } from "
 
 const wallet = walletBar(), sales = store("zkcp.sales"), paint = new Paint(), picture = new ImageViewer("sold-image");
 const NETWORK = "testnet4";
-let current = null;                                    // h của lần bán đang xem, null = đang tạo lần bán mới
-let found = null;                                      // [{ lock, state }] đọc từ blockchain cho lần bán đang xem
-let latest = null;                                     // pi (36 MB) quá lớn cho localStorage nên chỉ giữ trong trang
+let current = null;                                    // h of the open sale, null = creating a new sale
+let found = null;                                      // [{ lock, state }] read from the blockchain for the open sale
+let latest = null;                                     // pi (36 MB) is too big for localStorage, so it only lives in the page
 
-// ---------- Tạo lần bán ----------
+// ---------- Creating a sale ----------
 async function create() {
   if (!paint.bitmap.bits.some((b) => b)) throw new Error("Bảng vẽ đang trống. Hãy vẽ hoặc mở một ảnh trước.");
   const priceSat = checkPrice(Number($("price").value)), claimMargin = checkMargin(Number($("claim-margin").value));
@@ -28,7 +28,7 @@ async function create() {
       $("progress").hidden = false; $("progress").value = x; status("prove-status", () => t`Đang mã hóa và tạo bằng chứng: ${Math.round(100 * x)}%`);
     });
     const offer = makeOffer({ net: NETWORK, d, h, c, claimPubkey: w.pubkey, priceSat, pi, claimMargin });
-    sales.put({ offer, k: toHex(k), m: toHex(m), at: Date.now(), address: w.address });   // lưu k trước khi đưa offer cho ai
+    sales.put({ offer, k: toHex(k), m: toHex(m), at: Date.now(), address: w.address });   // save k before giving the offer to anyone
     latest = { h: offer.h, pi };
     status("prove-status", "");
     return offer.h;
@@ -42,10 +42,10 @@ $("image-file").addEventListener("change", async () => {
   if (!file) return;
   try { paint.setBitmap(await fileToBitmap(file)); status("image-status", ""); }
   catch (e) { failed("image-status", e); }
-  finally { $("image-file").value = ""; }              // để chọn lại đúng file đó vẫn được
+  finally { $("image-file").value = ""; }              // so the same file can be chosen again
 });
 
-const CLAIM_VSIZE = 139;                               // cỡ giao dịch nhận tiền, để báo trước số tiền thực nhận
+const CLAIM_VSIZE = 139;                               // size of the claim transaction, to show in advance how much the seller will receive
 function priceNote() {
   const price = Number($("price").value), fee = CLAIM_VSIZE * Number($("fee-rate").value);
   try { checkPrice(price); say("price-note", () => t`Sau phí mạng, bạn nhận khoảng ${sats(price - fee)}.`); }
@@ -65,10 +65,10 @@ $("claim-margin").addEventListener("input", marginNote);
 $("claim-margin").value = SAFE_MARGIN;
 marginNote();
 
-// ---------- Gửi cho người mua ----------
+// ---------- Sending to the buyer ----------
 action("share", "share-status", async () => {
   const h = current, { offer, token = newToken() } = sales.get(h);
-  sales.patch(h, { token });                           // lưu token trước, để thử lại được nếu mất mạng giữa chừng
+  sales.patch(h, { token });                           // save the token first, so a network failure midway can be retried
   $("share-progress").hidden = false;
   render();
   try {
@@ -79,7 +79,7 @@ action("share", "share-status", async () => {
     status("share-status", "");
   } finally { $("share-progress").hidden = true; render(); }
 });
-/** Bán lại đúng ảnh này, với chìa khóa và link mới. */
+/** Sells the same image again, with a new key and a new link. */
 function sellAgain() {
   const { m, offer } = sales.get(current);
   paint.setBitmap(fromPbm(fromHex(m)));
@@ -94,7 +94,7 @@ action("save-offer", "share-status", () => downloadJson("offer.json", sales.get(
 action("save-pi", "share-status", () => download("pi.bin", latest.pi));
 action("unshare", "remove-status", async () => {
   const h = current, { offer, token } = sales.get(h);
-  await pullLocks(h).catch(() => {});                  // giữ lại lock vừa tới, vì nhận tiền cần nó
+  await pullLocks(h).catch(() => {});                  // keep any lock that just arrived, because claiming needs it
   await removeDeal(dealIdOf(offer), token).catch((e) => { if (e.status !== 404) throw e; });
   sales.patch(h, { removed: true });
   $("remove-box").open = false;
@@ -102,16 +102,16 @@ action("unshare", "remove-status", async () => {
   render();
 });
 
-// ---------- Nhận lock ----------
+// ---------- Receiving locks ----------
 function addLocks(h, locks) {
   const known = sales.get(h).locks ?? [], fresh = locks.filter((l) => !known.some((x) => x.address === l.address));
   if (fresh.length) sales.patch(h, { locks: [...known, ...fresh] });
 }
-/** Lấy lock từ server rồi lưu lại: nhận tiền không được phụ thuộc vào việc server còn sống. */
+/** Fetches locks from the server and saves them: claiming must not depend on the server staying up. */
 async function pullLocks(h) {
   const { offer, token } = sales.get(h), locks = [];
   for (const x of await fetchLocks(dealIdOf(offer), token)) {
-    try { locks.push(readLock(JSON.stringify(x), [offer]).lock); } catch { /* server gửi lock sai thì bỏ qua */ }
+    try { locks.push(readLock(JSON.stringify(x), [offer]).lock); } catch { /* ignore invalid locks from the server */ }
   }
   addLocks(h, locks);
 }
@@ -127,7 +127,7 @@ $("lock-file").addEventListener("change", async () => {
   finally { $("lock-file").value = ""; }
 });
 
-/** Người mua có thể khóa tiền cho một lần bán khác với cái đang mở: báo để người bán không bỏ lỡ. */
+/** The buyer may lock the payment for a sale other than the open one: tell the seller so they don't miss it. */
 let checkedOthers = 0;
 async function watchOthers() {
   if (Date.now() - checkedOthers < 30_000) return;
@@ -152,14 +152,14 @@ const refresh = autoRefresh(async () => {
   }
   const { offer, locks } = sales.get(h), next = [];
   for (const lock of locks ?? []) next.push({ lock, state: await chain(offer.network).htlcState(lock.address, offer.priceSat) });
-  if (current !== h || busy()) return;                 // người dùng đã chuyển sang việc khác trong lúc chờ
+  if (current !== h || busy()) return;                 // the user moved on to something else while we waited
   found = next;
   render();
   return !!(locks?.length || before.sharedAt) && !sales.get(h).finished;
 });
-action("check", "claim-status", () => { found = null; });   // "idle" sau đó sẽ gọi refresh
+action("check", "claim-status", () => { found = null; });   // the "idle" event that follows calls refresh
 
-// ---------- Nhận tiền ----------
+// ---------- Claiming the payment ----------
 function plan(best, destination) {
   const { offer } = sales.get(current);
   return planSpend({ kind: "claim", terms: termsOf(offer, best.lock), utxo: best.state.fundings[0].utxo, destination, feeRate: Number($("fee-rate").value) });
@@ -181,10 +181,10 @@ function renderClaim(sale, best) {
 action("claim", "claim-status", async () => {
   const h = current, { offer, k, address } = sales.get(h), { best } = sellerProgress(sales.get(h), found), net = chain(offer.network);
   delete $("claim-status").dataset.from;
-  const w = await wallet.get(), spend = plan(best, address ?? w.address);   // đúng địa chỉ đã hiện cho người bán
+  const w = await wallet.get(), spend = plan(best, address ?? w.address);   // exactly the address shown to the seller
   status("claim-status", () => t`Đang chờ bạn duyệt trong ${w.name}...`);
   const signed = await w.sign(spend.psbt, spend.pubkey);
-  // Người dùng có thể để cửa sổ ký mở rất lâu: kiểm tra lại ngay trước khi để lộ k
+  // The user may leave the signing window open for a long time: check again right before revealing k
   const problems = claimProblems(offer, best.lock, await net.htlcState(best.lock.address, offer.priceSat));
   if (problems.length) throw new Error(`Chưa nhận tiền, vì: ${problems.join("; ")}.`);
   const txid = await net.broadcast(finishSpend(spend, signed, fromHex(k, 32)));
@@ -194,7 +194,7 @@ action("claim", "claim-status", async () => {
 });
 $("fee-rate").addEventListener("input", render);
 
-// ---------- Hiển thị ----------
+// ---------- Rendering ----------
 function render() {
   const sale = current && sales.get(current);
   $("new-sale").hidden = !!sale; $("tracking").hidden = !sale; $("check").hidden = true;

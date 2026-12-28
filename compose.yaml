@@ -3,10 +3,10 @@ name: zkcp-web
 services:
   app:
     build: .
-    init: true                      # để container dừng ngay khi nhận SIGTERM
+    init: true                      # so the container stops right away on SIGTERM
     restart: unless-stopped
     environment:
-      TRUST_PROXY: "1"              # chỉ đúng khi app nằm sau proxy: đừng mở cổng của app ra ngoài
+      TRUST_PROXY: "1"              # only correct behind a proxy: don't expose the app's port to the outside
     volumes:
       - deals:/data
     read_only: true
@@ -32,10 +32,10 @@ services:
       - "443:443"
       - "443:443/udp"               # HTTP/3
     environment:
-      DOMAIN: ${DOMAIN:?Hãy đặt DOMAIN trong file .env, xem .env.example}
+      DOMAIN: ${DOMAIN:?Set DOMAIN in the .env file, see .env.example}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data            # chứng chỉ HTTPS
+      - caddy_data:/data            # HTTPS certificates
       - caddy_config:/config
     logging: *logging
 

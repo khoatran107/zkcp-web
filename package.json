@@ -1,7 +1,7 @@
 {
   "name": "zkcp-web",
   "version": "1.0.0",
-  "description": "Mua bán ảnh bằng Bitcoin HTLC và bằng chứng không tiết lộ thông tin (demo trên Testnet4)",
+  "description": "Trading images for bitcoin with an HTLC and a zero-knowledge proof (Testnet4 demo)",
   "private": true,
   "engines": {
     "node": ">=24"

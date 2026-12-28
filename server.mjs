@@ -1,4 +1,4 @@
-// Phục vụ giao diện, và kho tạm để hai bên gửi file cho nhau. Blockchain thì trình duyệt tự đọc qua API công khai.
+// Serves the interface, and the temporary storage the two sides use to exchange files. The browser reads the blockchain itself through public APIs.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
@@ -9,12 +9,12 @@ import { LIMITS, rateLimit, storage } from "./storage.mjs";
 const HERE = fileURLToPath(new URL(".", import.meta.url)), PUBLIC = join(HERE, "public");
 const HOST = process.env.HOST ?? "127.0.0.1", PORT = Number(process.env.PORT ?? 5173);
 
-// ---------- Kho tạm ----------
+// ---------- Temporary storage ----------
 const deals = storage(resolve(process.env.DATA_DIR ?? join(HERE, "data"), "deals"));
 const sweep = () => { try { deals.sweep(); } catch (e) { console.error(e); } };
 sweep(); setInterval(sweep, 10 * 60_000).unref();
 const writes = rateLimit(60), downloads = rateLimit(60);
-/** Sau reverse proxy thì mọi kết nối đều từ proxy: đặt TRUST_PROXY=1 để lấy IP thật do proxy ghi vào cuối header. */
+/** Behind a reverse proxy every connection comes from the proxy: set TRUST_PROXY=1 to use the real IP, which the proxy appends to the header. */
 const ipOf = (req) => (process.env.TRUST_PROXY === "1" && req.headers["x-forwarded-for"]?.split(",").at(-1).trim()) || req.socket.remoteAddress;
 
 async function dealsApi(req, res, path, send) {
@@ -26,7 +26,7 @@ async function dealsApi(req, res, path, send) {
     downloads(ipOf(req));
     const pi = await deals.openPi(id);
     res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": pi.size, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
-    return pipeline(pi.stream(), res).catch(() => {}); // người mua đóng trang giữa chừng
+    return pipeline(pi.stream(), res).catch(() => {}); // the buyer closed the page midway
   }
   if (route === "DELETE deal") { deals.remove(id, token); return json(200, {}); }
   if (!["POST new", "PUT pi", "POST locks"].includes(route)) throw fail("Không có API này", 404);
@@ -66,5 +66,5 @@ const server = createServer(async (req, res) => {
     send(e.status ?? 500, "text/plain; charset=utf-8", e.message);
   }
 });
-server.requestTimeout = 30 * 60_000;                   // mạng chậm cần hơn 5 phút mặc định để tải pi lên
-server.listen(PORT, HOST, () => console.log(`Mở http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}`));
+server.requestTimeout = 30 * 60_000;                   // slow networks need more than the default 5 minutes to upload pi
+server.listen(PORT, HOST, () => console.log(`Open http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}`));

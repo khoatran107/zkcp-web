@@ -6,7 +6,7 @@ import { prove, verify } from "../src/core/zkboo.js";
 
 const m = toPbm(new Bitmap()), d = hashFile(m), k = keygen();
 
-test("Alice gian lận: pi mới từ file rác", async () => {
-  const rac = m.map(() => 120), c = encrypt(k, rac), h = hashKey(k);
-  assert.equal(await verify(d, h, c, await prove(rac, k, d, h, c)), false);
+test("Alice cheats: a new pi made from a junk file", async () => {
+  const junk = m.map(() => 120), c = encrypt(k, junk), h = hashKey(k);
+  assert.equal(await verify(d, h, c, await prove(junk, k, d, h, c)), false);
 });

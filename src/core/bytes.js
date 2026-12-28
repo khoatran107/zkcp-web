@@ -17,7 +17,7 @@ export function concat(...parts) {
 export const equal = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 export function randomBytes(n) {
-  const out = new Uint8Array(n);                       // getRandomValues giới hạn 65536 byte mỗi lần
+  const out = new Uint8Array(n);                       // getRandomValues is limited to 65536 bytes per call
   for (let i = 0; i < n; i += 65536) crypto.getRandomValues(out.subarray(i, i + 65536));
   return out;
 }

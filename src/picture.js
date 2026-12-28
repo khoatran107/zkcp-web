@@ -1,7 +1,7 @@
-// Đổi qua lại giữa ảnh thường (PNG, JPG...) và ảnh trắng đen 88x88 của giao thức.
+// Converts between ordinary images (PNG, JPG...) and the protocol's 88x88 black-and-white image.
 import { Bitmap, SIZE, fromPbm } from "./core/image.js";
 
-/** PBM thì đọc nguyên vẹn. Ảnh khác thì thu vừa khung trên nền trắng rồi rải chấm (Floyd-Steinberg) cho giống ảnh xám. */
+/** PBM files are read as they are. Other images are fitted onto a white background, then dithered (Floyd-Steinberg) to look like grayscale. */
 export async function fileToBitmap(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes[0] === 0x50 && bytes[1] === 0x34) return fromPbm(bytes);      // "P4"
@@ -26,7 +26,7 @@ export function dither(rgba) {
   return out;
 }
 
-/** PNG phóng to 8 lần, mỗi điểm vẫn sắc nét, để mở được trên mọi máy. */
+/** A PNG enlarged 8 times with sharp pixels, so it opens on any device. */
 export async function bitmapToPng(bitmap, scale = 8) {
   const canvas = new OffscreenCanvas(bitmap.width * scale, bitmap.height * scale), ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = "#000";

@@ -1,7 +1,7 @@
-// Bảng dịch: câu tiếng Việt viết trong mã -> [English, 中文]. {0}, {1}... là chỗ của ${...}.
-// Thêm hay sửa câu nào trong mã thì sửa cả ở đây.
+// Translation table: Vietnamese string in the code -> [English, 中文]. {0}, {1}... stand for ${...}.
+// When adding or changing a string in the code, update it here too.
 export const MESSAGES = {
-  // ---------- Thanh trên cùng, trang chủ ----------
+  // ---------- Top bar, home page ----------
   "Về trang chủ": ["Home", "返回首页"],
   "Bán ảnh": ["Sell", "卖图片"],
   "Mua ảnh": ["Buy", "买图片"],
@@ -38,7 +38,7 @@ export const MESSAGES = {
   "HTLC. Người bán nhận tiền là claim, người mua lấy lại tiền là refund": ["HTLC. The seller taking the money is a claim, the buyer taking it back is a refund", "HTLC。卖家收款称为 claim，买家取回付款称为 refund"],
   "Điều khoản của khoản khóa, người mua gửi cho người bán (tự động khi dùng link)": ["The terms of the lock, sent from the buyer to the seller (automatic when using a link)", "锁定款项的条款，由买家发给卖家（使用链接时自动发送）"],
 
-  // ---------- Dùng chung ----------
+  // ---------- Shared ----------
   "Giao dịch đang xem": ["Trade shown", "当前交易"],
   "Báo tôi khi tới lượt": ["Notify me when it's my turn", "轮到我时通知我"],
   "Kiểm tra lại ngay": ["Check again now", "立即重新检查"],
@@ -67,7 +67,7 @@ export const MESSAGES = {
   "anh.png": ["image.png", "image.png"],
   "anh.pbm": ["image.pbm", "image.pbm"],
 
-  // ---------- Bốn bước, đến lượt ai ----------
+  // ---------- The four steps, whose turn it is ----------
   "Người bán gửi link": ["Seller sends a link", "卖家发送链接"],
   "Người mua kiểm tra và khóa tiền": ["Buyer checks and locks payment", "买家验证并锁定付款"],
   "Người bán nhận tiền": ["Seller claims payment", "卖家收款"],
@@ -119,7 +119,7 @@ export const MESSAGES = {
   "chờ người bán": ["waiting for seller", "等待卖家"],
   "Tiền đã khóa xong. Khi người bán nhận tiền, ảnh sẽ tự hiện ở đây. Nếu họ không nhận, bạn lấy lại được tiền sau {0}.": ["The payment is locked. When the seller claims it, the image appears here automatically. If they don't, you can take the money back after {0}.", "付款已锁定。卖家收款后，图片会自动显示在这里。如果对方不收款，你可以在{0}后取回付款。"],
 
-  // ---------- Trang bán ----------
+  // ---------- Seller page ----------
   "Một lần bán khác của bạn vừa có người mua.": ["Someone just bought another image of yours.", "你的另一笔出售刚刚有了买家。"],
   "Xem": ["View", "查看"],
   "Chọn ảnh": ["Choose an image", "选择图片"],
@@ -192,7 +192,7 @@ export const MESSAGES = {
   "Ảnh bạn đã bán.": ["The image you sold.", "你已售出的图片。"],
   "Ảnh của lần bán này. Ảnh và chìa khóa mở ảnh chỉ được lưu trong trình duyệt này, nên đừng xóa dữ liệu trình duyệt trước khi nhận tiền.": ["The image in this sale. The image and its key are stored only in this browser, so don't clear your browser data before you get paid.", "这笔出售的图片。图片及其密钥只保存在此浏览器中，收款前请勿清除浏览器数据。"],
 
-  // ---------- Trang mua ----------
+  // ---------- Buyer page ----------
   "Mở link của người bán": ["Open the seller's link", "打开卖家的链接"],
   "Link": ["Link", "链接"],
   "Mở": ["Open", "打开"],
@@ -237,7 +237,7 @@ export const MESSAGES = {
   "Chưa gửi được qua server, trang đang tự thử lại. Nếu vẫn thấy mục này, hãy tự gửi file cho người bán: họ cần nó để nhận tiền.": ["Couldn't send it through the server; the page keeps retrying. If you still see this, send the file to the seller yourself: they need it to claim the payment.", "未能通过服务器发送，页面正在自动重试。如果仍看到此项，请自行把文件发给卖家：对方需要它才能收款。"],
   "Người bán cần file này để nhận tiền và giao chìa khóa mở ảnh. Hãy gửi file lock.json vừa tải xuống cho họ.": ["The seller needs this file to claim the payment and hand over the image key. Send them the lock.json you just downloaded.", "卖家需要此文件才能收款并交出图片密钥。请把刚下载的 lock.json 发给对方。"],
 
-  // ---------- Lỗi: viết tiếng Việt ở chỗ báo lỗi (kể cả trên server), dịch lúc hiện ra ----------
+  // ---------- Errors: written in Vietnamese where they are thrown (also on the server), translated when shown ----------
   "Không có dữ liệu để sao chép": ["Nothing to copy", "没有可复制的内容"],
   "Không thể sao chép vào clipboard": ["Couldn't copy to the clipboard", "无法复制到剪贴板"],
   "Chưa chọn {0}": ["{0} hasn't been chosen", "尚未选择 {0}"],

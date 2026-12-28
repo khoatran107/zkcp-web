@@ -1,4 +1,4 @@
-// Mã hóa, giải mã và hash file.
+// Encrypting, decrypting and hashing the file.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concat, randomBytes } from "./bytes.js";
 import { Field, P, keystream, pack, poseidonHash, readInt } from "./field.js";
@@ -6,8 +6,8 @@ import { Field, P, keystream, pack, poseidonHash, readInt } from "./field.js";
 const PLAIN = new Field();
 const CHUNK = 31;
 export const nChunks = (nBytes) => Math.ceil(nBytes / CHUNK);
-export const keygen = () => randomBytes(32);           // khóa mới cho mỗi lần bán
-export const hashKey = (k) => sha256(k);               // h = SHA256(k), khớp với OP_SHA256
+export const keygen = () => randomBytes(32);           // a new key for every sale
+export const hashKey = (k) => sha256(k);               // h = SHA256(k), matches OP_SHA256
 
 export function toChunks(data) {
   const out = [];

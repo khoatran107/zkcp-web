@@ -1,5 +1,5 @@
-# Caddy tự xin và gia hạn chứng chỉ HTTPS cho DOMAIN.
-# Mặc định nó giữ nguyên header Host và tự ghi X-Forwarded-For, đúng thứ app cần.
+# Caddy gets and renews the HTTPS certificate for DOMAIN by itself.
+# By default it keeps the Host header and writes X-Forwarded-For, which is what the app needs.
 {$DOMAIN} {
 	encode
 	request_body {

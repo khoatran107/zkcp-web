@@ -1,5 +1,5 @@
-// Hai file mà người bán và người mua gửi cho nhau, và các phép kiểm tra khi nhận.
-//   offer.json (bán -> mua): d, h, c, giá, public key nhận tiền, khoảng an toàn.   lock.json (mua -> bán): khóa và hạn refund.
+// The two files the seller and the buyer send each other, and the checks made when receiving them.
+//   offer.json (seller -> buyer): d, h, c, price, claim public key, safety margin.   lock.json (buyer -> seller): refund key and deadline.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { fromHex, toHex } from "./bytes.js";
 import { parseCiphertext } from "./cipher.js";
@@ -13,13 +13,13 @@ export function checkPrice(sat) {
   return sat;
 }
 
-/** Khoảng an toàn: còn từ ngần này block trở xuống là tới hạn refund thì người bán không nhận tiền nữa. Người bán chọn khi tạo offer. */
-const MAX_MARGIN = 144;                         // chặn trên, để offer không bắt người mua khóa tiền quá lâu
+/** Safety margin: the seller no longer claims when the refund deadline is this many blocks away or less. The seller chooses it when creating the offer. */
+const MAX_MARGIN = 144;                         // upper bound, so an offer cannot force the buyer to lock money for too long
 export function checkMargin(blocks) {
   if (!Number.isSafeInteger(blocks) || blocks < 1 || blocks > MAX_MARGIN) throw new Error(`Khoảng an toàn phải từ 1 đến ${MAX_MARGIN} block`);
   return blocks;
 }
-/** Offer tạo từ trước khi có trường này thì dùng mức mặc định của mạng. */
+/** Offers created before this field existed use the network's default. */
 export const marginOf = (offer) => offer.claimMargin ?? network(offer.network).claimMargin;
 
 export function makeOffer({ net, d, h, c, claimPubkey, priceSat, pi, claimMargin = network(net).claimMargin }) {
@@ -46,7 +46,7 @@ export function makeLock(offer, refundPubkey, refundHeight) {
   return { ...lock, address: htlc(termsOf(offer, lock)).address };
 }
 
-/** Người bán tự dựng lại địa chỉ từ offer của mình, không tin địa chỉ ghi trong file. */
+/** The seller rebuilds the address from their own offer and does not trust the address written in the file. */
 export function readLock(text, offers) {
   const l = JSON.parse(text);
   if (l?.type !== "zkcp-lock" || l.version !== 1) throw new Error("Đây không phải file lock.json");
@@ -58,7 +58,7 @@ export function readLock(text, offers) {
     refundHeight: l.refundHeight, address: l.address } };
 }
 
-/** Những lý do người bán CHƯA nên claim (claim là công khai k). Mảng rỗng = được phép. */
+/** Reasons why the seller should NOT claim yet (claiming makes k public). Empty array = allowed. */
 export function claimProblems(offer, lock, state) {
   const funding = state.fundings.find((f) => !f.spend);
   if (!state.fundings.length) return ["Chưa thấy ai nạp đủ tiền vào HTLC"];

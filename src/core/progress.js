@@ -1,9 +1,9 @@
-// Giao dịch đang ở bước nào, và đến lượt ai. Hàm thuần: nhận dữ liệu đã lưu + tình trạng blockchain, trả về điều cần nói với người dùng.
+// Which step the trade is at, and whose turn it is. Pure functions: they take the saved data and the blockchain state, and return what to tell the user.
 import { claimProblems, marginOf } from "./deal.js";
 import { extractKey } from "./htlc.js";
 
 export const STEPS = ["Người bán gửi link", "Người mua kiểm tra và khóa tiền", "Người bán nhận tiền", "Người mua nhận ảnh"];
-const SETTLE = 120_000;                                // giao dịch vừa gửi có thể chưa hiện ngay trên máy chủ đọc blockchain
+const SETTLE = 120_000;                                // a transaction that was just sent may not show up on the API server right away
 
 export function waitText(blocks) {
   const hours = Math.round(blocks / 6);
@@ -11,10 +11,10 @@ export function waitText(blocks) {
 }
 const CONFIRM = "Thường mất khoảng 10 phút.";
 
-/** turn: "me" | "seller" | "buyer" | "chain" | "done" | "stopped". step: 1-4, hoặc 5 khi đã xong cả bốn bước. */
+/** turn: "me" | "seller" | "buyer" | "chain" | "done" | "stopped". step: 1-4, or 5 when all four steps are done. */
 const at = (code, step, turn, label, text, more) => ({ code, step, turn, label, text, ...more });
 
-/** found = [{ lock, state }], hoặc null khi chưa đọc được blockchain. */
+/** found = [{ lock, state }], or null when the blockchain has not been read yet. */
 export function sellerProgress(sale, found, now = Date.now()) {
   const { offer } = sale;
   if (!sale.locks?.length) {
@@ -33,7 +33,7 @@ export function sellerProgress(sale, found, now = Date.now()) {
     if (!claimProblems(offer, lock, state).length) return "ready";
     return state.tip + marginOf(offer) >= lock.refundHeight ? "late" : "confirming";
   };
-  // Ai có link cũng gửi được lock, nên chọn cái đáng quan tâm nhất chứ không phải cái đầu tiên
+  // Anyone with the link can send a lock, so pick the most relevant one, not the first one
   const order = ["ready", "confirming", "claiming", "claimed", "late", "empty", "refunded"];
   const best = found.map((x) => ({ ...x, kind: kindOf(x) })).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))[0], more = { best };
   switch (best.kind) {

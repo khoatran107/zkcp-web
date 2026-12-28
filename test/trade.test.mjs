@@ -1,5 +1,5 @@
-// Một lần mua bán từ đầu đến cuối, không cần trình duyệt: pi thật, server thật, Bitcoin Core thật (cần Docker).
-// Hai bên chỉ biết những gì mình nhận được: người mua không đụng tới biến của người bán, trừ mã ảnh d và link được trao tận tay.
+// A whole trade from start to finish, without a browser: real pi, real server, real Bitcoin Core (needs Docker).
+// Each side only knows what it received: the buyer uses none of the seller's variables, except the image hash d and the link, which are handed over directly.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -26,17 +26,17 @@ const server = spawn("node", ["server.mjs"], { cwd: new URL("..", import.meta.ur
   env: { ...process.env, HOST: "127.0.0.1", PORT: port, DATA_DIR: dir } });
 let node;
 after(async () => { server.kill(); await node?.stop(); rmSync(dir, { recursive: true, force: true }); });
-await new Promise((done, fail) => { server.stdout.once("data", done); server.once("exit", () => fail(new Error("server.mjs không chạy được"))); });
+await new Promise((done, fail) => { server.stdout.once("data", done); server.once("exit", () => fail(new Error("server.mjs failed to start"))); });
 node = await bitcoinCore();
 
-// Trang web gọi server bằng đường dẫn tương đối; trong Node phải ghi đủ địa chỉ
+// The web page calls the server with relative paths; Node needs the full address
 const realFetch = globalThis.fetch;
 globalThis.fetch = (url, options) => realFetch(String(url).startsWith("/") ? `http://127.0.0.1:${port}${url}` : url, options);
 node.install();
 const net = chain("testnet4");
 
-test("mua bán trọn vẹn: tạo pi, gửi link, kiểm tra, khóa tiền, nhận tiền, mở ảnh", async () => {
-  // 1. Người bán: mã hóa ảnh, tạo pi, tải offer và pi lên server
+test("whole trade: create pi, share the link, verify, lock the payment, claim it, unlock the image", async () => {
+  // 1. Seller: encrypt the image, create pi, upload the offer and pi to the server
   const image = new Bitmap();
   for (let i = 0; i < 88; i++) { image.set(i, i, 1); image.set(87 - i, i, 1); }
   const sellerKey = newKey(), m = toPbm(image), k = keygen(), d = hashFile(m), h = hashKey(k), c = encrypt(k, m);
@@ -48,12 +48,12 @@ test("mua bán trọn vẹn: tạo pi, gửi link, kiểm tra, khóa tiền, nh�
   await put(`/${link}/pi`, "PUT", pi);
   assert.equal(sellerProgress(sale, []).code, "send-link");
 
-  // 2. Người mua: mở link, đối chiếu mã ảnh, kiểm tra pi, rồi mới khóa tiền
+  // 2. Buyer: open the link, compare the image hash, verify pi, and only then lock the payment
   const buyerKey = newKey(), offer = await fetchOffer(link), got = await fetchPi(link, () => {});
   assert.equal(offer.d, trustedD);
   assert.equal(toHex(sha256(got)), offer.piSha256);
   assert.equal(await verify(fromHex(offer.d), fromHex(offer.h), fromHex(offer.c), got), true);
-  assert.ok(!JSON.stringify(offer).includes(toHex(k)) && !Buffer.from(got).includes(Buffer.from(k)), "trước khi nhận tiền không được lộ k");
+  assert.ok(!JSON.stringify(offer).includes(toHex(k)) && !Buffer.from(got).includes(Buffer.from(k)), "k must stay secret before the claim");
   const deal = { offer, lock: makeLock(offer, buyerKey.pub, (await net.tip()) + 144) };
   const buyerSees = async () => buyerProgress(deal, await net.htlcState(deal.lock.address, offer.priceSat));
   assert.equal((await buyerSees()).code, "pay");
@@ -61,7 +61,7 @@ test("mua bán trọn vẹn: tạo pi, gửi link, kiểm tra, khóa tiền, nh�
   deal.payTxid = await node.pay(deal.lock.address, offer.priceSat);
   assert.equal((await buyerSees()).code, "confirming");
 
-  // 3. Người bán: nhận lock từ server, tự dựng lại địa chỉ, chờ 1 xác nhận rồi nhận tiền
+  // 3. Seller: get the lock from the server, rebuild the address, wait for 1 confirmation, then claim
   const [{ lock }] = (await fetchLocks(link, token)).map((x) => readLock(JSON.stringify(x), [sale.offer]));
   sale.locks = [lock];
   const htlcState = () => net.htlcState(lock.address, PRICE);
@@ -75,7 +75,7 @@ test("mua bán trọn vẹn: tạo pi, gửi link, kiểm tra, khóa tiền, nh�
   const plan = planSpend({ kind: "claim", terms: termsOf(sale.offer, lock), utxo: state.fundings[0].utxo, destination, feeRate: 2 });
   const txid = await net.broadcast(finishSpend(plan, signAsUnisat(plan.psbt, sellerKey), k));
 
-  // 4. Người mua: đọc k từ giao dịch nhận tiền trên blockchain, mở ảnh
+  // 4. Buyer: read k from the claim transaction on the blockchain, unlock the image
   const { code, claimed } = await buyerSees();
   assert.equal(code, "claimed");
   assert.equal(claimed.spend.txid, txid);
@@ -83,10 +83,10 @@ test("mua bán trọn vẹn: tạo pi, gửi link, kiểm tra, khóa tiền, nh�
   assert.equal(toHex(hashFile(opened)), trustedD);
   assert.deepEqual(fromPbm(opened).bits, image.bits);
 
-  // Tiền thật sự về địa chỉ của người bán, chỉ trừ phí
+  // The money really reached the seller's address, minus only the fee
   await node.mine();
   assert.equal((await sellerSees()).code, "claimed");
   const [{ utxo, confirmations }] = (await net.htlcState(destination, 1)).fundings;
   assert.deepEqual([utxo.txid, confirmations], [txid, 1]);
-  assert.ok(utxo.value < PRICE && utxo.value > PRICE - 1000, `người bán nhận ${utxo.value} sat`);
+  assert.ok(utxo.value < PRICE && utxo.value > PRICE - 1000, `the seller received ${utxo.value} sat`);
 });
