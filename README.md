@@ -1,4 +1,4 @@
-# ZKCP web: trading images for bitcoin without trust
+# zkcp-88: trading images for bitcoin without trust
 
 A seller and a buyer exchange an 88×88 black-and-white image for bitcoin, with no middleman holding the money:
 
