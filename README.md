@@ -103,15 +103,15 @@ You need Docker, a domain name pointing to the server's IP, and ports 80 and 443
       i18n, messages        language switching, translation table
     test/                 tests
 
-Interface text is written in Vietnamese directly in the code, and the translations are in `src/messages.js`. `test/i18n.test.mjs` reports missing and unused translations.
+Interface text is written in Vietnamese directly in the code, and the translations are in `src/messages.js`.
 
 ## Tests
 
-    npm test              # cryptography, fraud, storage, HTLC, progress, translations
+    npm test              # cryptography, fraud, HTLC, timeouts
     npm run test:e2e      # the whole trade in Chromium, with a fake UniSat wallet
     node test/unisat.mjs <folder of the unpacked UniSat extension>
 
-- `test:e2e` needs Playwright's Chromium, or set `CHROMIUM=/usr/bin/google-chrome`. It takes about 2 minutes.
+- `test:e2e` needs Playwright's Chromium, or set `CHROMIUM=/usr/bin/google-chrome`. It takes about 1 minute.
 - **The tests on this branch use a fake Testnet4 chain** (`test/fake-chain.mjs`). It interprets the script and checks signatures, but it is not Bitcoin Core. The `regtest` branch runs the HTLC on a real Bitcoin Core node.
 - `unisat.mjs` signs with the real extension, but answers in place of UniSat's server API, because that server blocks automated browsers.
 

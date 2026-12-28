@@ -1,5 +1,5 @@
 // Bảng dịch: câu tiếng Việt viết trong mã -> [English, 中文]. {0}, {1}... là chỗ của ${...}.
-// Thêm hay sửa câu nào trong mã thì sửa ở đây; test/i18n.test.mjs báo câu thiếu và câu thừa.
+// Thêm hay sửa câu nào trong mã thì sửa cả ở đây.
 export const MESSAGES = {
   // ---------- Thanh trên cùng, trang chủ ----------
   "Về trang chủ": ["Home", "返回首页"],
