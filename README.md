@@ -84,7 +84,7 @@ The HTLC is a P2WSH address for this script (`src/core/htlc.js`):
 
 - **Safety margin** (`claimMargin`, 1 to 144 blocks, default 6, chosen by the seller when creating the offer): the page refuses to claim when the refund deadline is this close, because k could become public before the claim confirms. The refund deadline must be at least 4 blocks longer than the margin.
 - The PSBT sent to UniSat does not contain k. The app takes the signature back, checks it, and only then adds k.
-- The blockchain is read and written through blockstream.info, with mempool.space as a fallback (`NETWORKS` in `htlc.js`).
+- The page reads the blockchain and broadcasts the claim and refund transactions through the public API of blockstream.info, with mempool.space as a fallback (`NETWORKS` in `htlc.js`). The buyer's payment is broadcast by UniSat.
 
 ## Temporary storage on the server
 
