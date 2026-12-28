@@ -8,7 +8,16 @@ A seller and a buyer exchange an 88×88 black-and-white image for bitcoin, with 
 
 This is a learning demo of a *zero-knowledge contingent payment*. It only runs on **Bitcoin Testnet4** with the **UniSat** wallet. The cryptography is written from scratch and has not been audited, so do not use it with real money.
 
-The interface is available in Vietnamese, English and Chinese. The source strings and code comments are in Vietnamese. This README uses the English button labels.
+The source strings and code comments are in Vietnamese. This README uses the English button labels.
+
+## Team
+
+| Student ID | Full name |
+|---|---|
+| 23120052 | Nguyễn Lê Khánh |
+| 23120054 | Trần Đăng Khoa |
+| 23120161 | Hồ Chí Quốc |
+| 23120419 | Trịnh Chấn Duy |
 
 ## Running it locally
 
