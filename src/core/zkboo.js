@@ -1,4 +1,4 @@
-// Hệ proof ZKBoo + Fiat-Shamir. Bản JS của phần 1A, 1C và 2 trong zkcp_poseidon_demo.py.
+// Hệ proof ZKBoo + Fiat-Shamir.
 // Alice chứng minh: c = Enc_k(m), SHA256(k) = h, Poseidon(m) = d mà không để lộ m, k.
 // Chỉ để học, không dùng cho sản phẩm thật.
 import { sha256 } from "@noble/hashes/sha2.js";

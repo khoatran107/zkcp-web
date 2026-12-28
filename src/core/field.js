@@ -1,4 +1,4 @@
-// Số học mod P (BN254) và Poseidon. Bản JS của phần 1B trong zkcp_poseidon_demo.py.
+// Số học mod P (BN254) và Poseidon.
 import { randomBytes } from "./bytes.js";
 
 export const P = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;

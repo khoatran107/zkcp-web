@@ -1,4 +1,4 @@
-// Mã hóa, giải mã và hash file. Bản JS của phần 3 trong zkcp_poseidon_demo.py.
+// Mã hóa, giải mã và hash file.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concat, randomBytes } from "./bytes.js";
 import { Field, P, keystream, pack, poseidonHash, readInt } from "./field.js";

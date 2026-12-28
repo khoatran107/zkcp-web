@@ -101,14 +101,13 @@ You need Docker, a domain name pointing to the server's IP, and ports 80 and 443
       wallet, transfer      UniSat, sending files through the server
       worker                runs the prover and verifier in the background
       i18n, messages        language switching, translation table
-    test/                 tests; reference/ is the original Python version of the cryptography
+    test/                 tests
 
 Interface text is written in Vietnamese directly in the code, and the translations are in `src/messages.js`. `test/i18n.test.mjs` reports missing and unused translations.
 
 ## Tests
 
     npm test              # cryptography, fraud, storage, HTLC, progress, translations
-    npm run test:python   # Python verifies pi made by JS, and the other way round
     npm run test:e2e      # the whole trade in Chromium, with a fake UniSat wallet
     node test/unisat.mjs <folder of the unpacked UniSat extension>
 
