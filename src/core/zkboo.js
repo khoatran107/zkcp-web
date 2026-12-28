@@ -173,7 +173,7 @@ function fieldStatement(F, chunks, keyShares, nBytes) {
   return [d, ...chunks.map((m, i) => F.add(m, s[i]))];
 }
 
-export function countMuls(nBytes) {
+function countMuls(nBytes) {
   const half = Math.ceil(nChunks(nBytes) / 2);
   return 2 * KEY_BITS + MULS_PER_PERM * (Math.max(half, 1) + half);
 }

@@ -1,6 +1,9 @@
 {
   "name": "zkcp-web",
+  "version": "1.0.0",
+  "description": "Mua bán ảnh bằng Bitcoin HTLC và bằng chứng không tiết lộ thông tin (demo trên Testnet4)",
   "private": true,
+  "engines": { "node": ">=24" },
   "type": "module",
   "scripts": {
     "build": "esbuild src/seller.js src/buyer.js src/home.js src/worker.js --bundle --format=esm --target=es2022 --outdir=public/dist",

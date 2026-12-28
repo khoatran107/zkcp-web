@@ -1,4 +1,4 @@
-// Bitcoin HTLC (P2WSH), cùng logic với redeem_script() trong htl.py:
+// Bitcoin HTLC (P2WSH):
 //   IF    SHA256(k) = h  và chữ ký người bán      (claim)
 //   ELSE  đã đến refundHeight và chữ ký người mua (refund)
 import { secp256k1 } from "@noble/curves/secp256k1.js";
@@ -48,7 +48,7 @@ export function htlc(terms) {
   };
 }
 
-export function checkAddress(address, net) {
+function checkAddress(address, net) {
   try { return OutScript.encode(Address(network(net)).decode(address.trim())); }
   catch { throw new Error(`Địa chỉ nhận không hợp lệ trên ${net}`); }
 }

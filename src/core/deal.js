@@ -6,7 +6,7 @@ import { parseCiphertext } from "./cipher.js";
 import { DUST, checkPubkey, htlc, network } from "./htlc.js";
 import { PBM_BYTES } from "./image.js";
 
-export const MIN_PRICE = 1000;
+const MIN_PRICE = 1000;
 
 export function checkPrice(sat) {
   if (!Number.isSafeInteger(sat) || sat < MIN_PRICE || sat > 100_000_000) throw new Error(`Giá phải từ ${MIN_PRICE} sat đến 1 BTC`);
@@ -14,7 +14,7 @@ export function checkPrice(sat) {
 }
 
 /** Khoảng an toàn: còn từ ngần này block trở xuống là tới hạn refund thì người bán không nhận tiền nữa. Người bán chọn khi tạo offer. */
-export const MAX_MARGIN = 144;                         // chặn trên, để offer không bắt người mua khóa tiền quá lâu
+const MAX_MARGIN = 144;                         // chặn trên, để offer không bắt người mua khóa tiền quá lâu
 export function checkMargin(blocks) {
   if (!Number.isSafeInteger(blocks) || blocks < 1 || blocks > MAX_MARGIN) throw new Error(`Khoảng an toàn phải từ 1 đến ${MAX_MARGIN} block`);
   return blocks;

@@ -4,7 +4,7 @@ import { concat, randomBytes } from "./bytes.js";
 import { Field, P, keystream, pack, poseidonHash, readInt } from "./field.js";
 
 const PLAIN = new Field();
-export const CHUNK = 31;
+const CHUNK = 31;
 export const nChunks = (nBytes) => Math.ceil(nBytes / CHUNK);
 export const keygen = () => randomBytes(32);           // khóa mới cho mỗi lần bán
 export const hashKey = (k) => sha256(k);               // h = SHA256(k), khớp với OP_SHA256

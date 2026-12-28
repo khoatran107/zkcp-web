@@ -18,7 +18,7 @@ window.addEventListener("lang", () => { for (const [id, text] of written) say(id
 export function status(id, text, kind = "") { say(id, text); $(id).className = `status ${kind}`; }
 export const failed = (id, e) => status(id, () => explain(e), "bad");
 
-export async function copyText(value) {
+async function copyText(value) {
   if (!value) throw new Error("Không có dữ liệu để sao chép");
   try {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");

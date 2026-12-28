@@ -5,7 +5,6 @@ Công khai: c, h, d.   Bí mật: m, k.
 
 - Băm file và mã hóa: Poseidon (tính trên số nguyên mod P).
 - Băm khóa: vẫn là SHA256 (tính trên bit), để khớp với OP_SHA256 của Bitcoin HTLC.
-Bản cũ dùng toàn SHA256: backup/zkcp_sha256_demo.py
 
 Hệ proof: ZKBoo (MPC-in-the-head) + Fiat-Shamir. Chỉ để học, không dùng cho sản phẩm thật.
 """
