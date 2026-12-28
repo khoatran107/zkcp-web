@@ -26,7 +26,7 @@ try {
   browser = await chromium.launch({ executablePath });
   const errors = [];
   async function open(page) {                          // mỗi vai một trình duyệt riêng, không chung localStorage
-    const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1000, height: 900 } }), key = newKey(), p = await context.newPage();
+    const context = await browser.newContext({ acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"], viewport: { width: 1000, height: 900 } }), key = newKey(), p = await context.newPage();
     await node.route(context);
     await p.exposeFunction("walletSign", (psbt) => signAsUnisat(psbt, key));
     await p.exposeFunction("walletPay", (to, sat) => node.pay(to, sat));
@@ -64,6 +64,13 @@ try {
     await seller.click("#prove"); await now(seller, /Đang tải lên|Hãy gửi link/, 60_000); await now(seller, /Hãy gửi link/, 30_000);
     const link = await seller.inputValue("#share-link");
     assert.match(link, /\/buyer\.html#[0-9a-f]{64}$/);
+    for (const id of ["share-link", "d-value"]) {      // bấm vào ô là chép, và không bôi đen được
+      await seller.click(`#${id}`, { clickCount: 3 });
+      await seller.waitForFunction((x) => document.querySelector(`button[data-copy="${x}"]`).textContent === "Đã chép", id);
+      assert.equal(await seller.evaluate(() => navigator.clipboard.readText()), await seller.inputValue(`#${id}`));
+      assert.equal(await seller.evaluate(() => getSelection().toString()), "");
+      assert.notEqual(await seller.evaluate(() => document.activeElement.id), id);
+    }
     return link;
   };
   const check = async () => { await buyer.fill("#trusted-d", (await sale()).offer.d); await buyer.click("#verify"); };

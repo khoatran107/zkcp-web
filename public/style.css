@@ -17,6 +17,7 @@ section h2, section p { margin: 0; }
 label { display: grid; gap: 4px; font-size: 14px; color: var(--dim); } .wide, .grow { width: 100%; } .grow { flex: 1 1 320px; }
 label input, label select { width: 100%; } .row label:not(.wide):not(.grow) input, .row label:not(.wide):not(.grow) select { width: auto; }
 input, select, button, .button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; max-width: 100%; } input[readonly] { background: color-mix(in srgb, var(--bg) 72%, var(--line)); }
+input[data-copy] { cursor: pointer; user-select: none; -webkit-user-select: none; text-overflow: ellipsis; } input[data-copy]:hover { border-color: var(--accent); }
 input[type=number] { width: 120px; } input[type=range] { padding: 0; height: 38px; }
 button, .button { cursor: pointer; text-decoration: none; } button:hover:enabled { border-color: var(--accent); } button:disabled { opacity: .5; cursor: default; }
 .main, .button.main { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #1b1f27); }

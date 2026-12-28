@@ -24,10 +24,13 @@ export async function copyText(value) {
   }
 }
 
-// Nút <button data-copy="id"> chép nội dung của phần tử id
+// Bấm vào phần tử có data-copy="id" (nút, hoặc chính ô đó) thì chép nội dung của phần tử id, và báo kết quả trên nút
+document.addEventListener("mousedown", (event) => { if (event.target.matches("input[data-copy]")) event.preventDefault(); });   // không bôi đen ô
 document.addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-copy]");
-  if (!button) return;
+  const clicked = event.target.closest("[data-copy]");
+  if (!clicked) return;
+  if (clicked.matches("input")) clicked.blur();        // bấm vào nhãn của ô cũng làm ô được chọn
+  const button = document.querySelector(`button[data-copy="${clicked.dataset.copy}"]`);
   const from = $(button.dataset.copy), label = (button.dataset.label ??= button.textContent);
   try { await copyText(from.dataset.value ?? from.value ?? from.textContent); button.textContent = "Đã chép"; }
   catch { button.textContent = "Không chép được"; }
