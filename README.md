@@ -21,6 +21,7 @@ Mở từ máy khác: `ssh -L 5173:127.0.0.1:5173 vm`, rồi vào http://127.0.0
 - `m` là file PBM (P4) 977 byte. `d = Poseidon(m)`, `h = SHA256(k)`, `c = m + keystream(k)`, giống `zkcp_poseidon_demo.py`.
 - Hai trang dùng chung một thanh bốn bước, luôn ghi rõ đến lượt ai, và tự cập nhật từ blockchain (`src/core/progress.js`). Đóng trang rồi mở lại thì làm tiếp từ chỗ cũ.
 - Không dùng server cũng được: người bán chọn "Chỉ tạo file" và gửi `offer.json`, `pi.bin`; người mua gửi lại `lock.json`.
+- Giao diện có tiếng Việt, Anh, Trung (nút ở góc phải thanh trên cùng). Lần đầu thì theo ngôn ngữ của trình duyệt, sau đó nhớ lựa chọn.
 - PSBT gửi cho UniSat không chứa k. App nhận chữ ký về, tự kiểm tra, rồi mới ghép k.
 - Dữ liệu (k, ảnh, lock) nằm trong localStorage. Xóa dữ liệu trình duyệt trước khi claim là mất k.
 - Testnet4 đọc và gửi giao dịch qua blockstream.info, dự phòng là mempool.space (sửa ở `NETWORKS` trong `htlc.js`).
@@ -50,7 +51,9 @@ Cần Docker, một tên miền trỏ về IP của server, và cổng 80, 443 �
 
 - `server.mjs`: phục vụ trang, API kho tạm. `storage.mjs`: lưu file, hạn dùng, giới hạn
 - `src/core/`: `field` (Poseidon), `cipher`, `zkboo` (prove/verify), `htlc` (script, PSBT), `deal` (offer/lock), `chain` (đọc blockchain), `progress` (đang ở bước nào, đến lượt ai)
-- `src/`: `paint`, `seller`, `buyer`, `wallet` (UniSat), `ui` (khung xem 88x88), `transfer` (gửi file qua kho tạm), `picture` (đổi PNG, JPG sang 88x88 và ngược lại), `worker`
+- `src/`: `paint`, `seller`, `buyer`, `wallet` (UniSat), `ui` (khung xem 88x88), `transfer` (gửi file qua kho tạm), `picture` (đổi PNG, JPG sang 88x88 và ngược lại), `i18n` và `messages` (đổi ngôn ngữ, bảng dịch), `home` (trang chủ), `worker`
+
+Câu chữ viết bằng tiếng Việt ngay trong mã, bản dịch Anh và Trung nằm ở `src/messages.js`. Sửa hay thêm câu nào thì sửa cả ở đó; `test/i18n.test.mjs` báo câu thiếu và câu thừa.
 
 ## Test
 

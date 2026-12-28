@@ -2,13 +2,21 @@
 
 import { NETWORKS } from "./core/htlc.js";
 import { STEPS } from "./core/progress.js";
+import { clock, dateTime, number, startLanguages, t, tr } from "./i18n.js";
 import { connect } from "./wallet.js";
+
+startLanguages();
 
 export const $ = (id) => document.getElementById(id);
 export const short = (s) => (s.length > 24 ? `${s.slice(0, 12)}…${s.slice(-8)}` : s);
-export const sats = (n) => `${n.toLocaleString("vi-VN")} sat`;
+export const sats = (n) => `${number(n)} sat`;
 
-export function status(id, text, kind = "") { const el = $(id); el.textContent = text; el.className = `status ${kind}`; }
+/** Ghi chữ vào phần tử. `text` là hàm thì được gọi lại khi đổi ngôn ngữ, để câu đang hiện cũng đổi theo. */
+const written = new Map();
+export function say(id, text) { written.set(id, text); $(id).textContent = typeof text === "function" ? text() : text; }
+window.addEventListener("lang", () => { for (const [id, text] of written) say(id, text); });
+export function status(id, text, kind = "") { say(id, text); $(id).className = `status ${kind}`; }
+export const failed = (id, e) => status(id, () => explain(e), "bad");
 
 export async function copyText(value) {
   if (!value) throw new Error("Không có dữ liệu để sao chép");
@@ -31,10 +39,11 @@ document.addEventListener("click", async (event) => {
   if (!clicked) return;
   if (clicked.matches("input")) clicked.blur();        // bấm vào nhãn của ô cũng làm ô được chọn
   const button = document.querySelector(`button[data-copy="${clicked.dataset.copy}"]`);
-  const from = $(button.dataset.copy), label = (button.dataset.label ??= button.textContent);
-  try { await copyText(from.dataset.value ?? from.value ?? from.textContent); button.textContent = "Đã chép"; }
-  catch { button.textContent = "Không chép được"; }
-  setTimeout(() => { button.textContent = label; }, 1500);
+  const from = $(button.dataset.copy);
+  button.label ??= [...button.childNodes];
+  try { await copyText(from.dataset.value ?? from.value ?? from.textContent); button.textContent = t`Đã chép`; }
+  catch { button.textContent = t`Không chép được`; }
+  setTimeout(() => button.replaceChildren(...button.label), 1500);
 });
 
 // Nút chọn file tự làm (nút của trình duyệt hiện chữ theo ngôn ngữ máy): ghi tên file đã chọn ra bên cạnh
@@ -51,14 +60,14 @@ function setBusy(change) {                             // không cho đổi giao
   window.onbeforeunload = busy() ? (e) => e.preventDefault() : null;
 }
 // UniSat trả mã 4001 khi người dùng bấm Hủy hoặc đóng cửa sổ ký
-const explain = (e) => (e?.code === 4001 ? "Bạn đã hủy trong ví, chưa có gì thay đổi. Bấm lại khi sẵn sàng." : e?.message ?? String(e));
+const explain = (e) => (e?.code === 4001 ? t`Bạn đã hủy trong ví, chưa có gì thay đổi. Bấm lại khi sẵn sàng.` : tr(e?.message ?? String(e)));
 
 /** Gắn việc cho nút: khóa nút khi đang chạy, hiện lỗi vào ô trạng thái. */
 export function action(button, statusId, work) {
   $(button).addEventListener("click", async () => {
     $(button).disabled = true; setBusy(1);
     try { await work(); }
-    catch (e) { status(statusId, explain(e), "bad"); }
+    catch (e) { failed(statusId, e); }
     finally { $(button).disabled = false; setBusy(-1); if (!busy()) window.dispatchEvent(new Event("idle")); }
   });
 }
@@ -114,7 +123,7 @@ function notify(p) {
   lastTurn = p.turn;
   $("notify").hidden = !(waiting && canNotify() && Notification.permission === "default");
   if (!news || !document.hidden || !canNotify() || Notification.permission !== "granted") return;
-  try { const n = new Notification("ZKCP", { body: p.text }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* trình duyệt trên Android không cho tạo kiểu này */ }
+  try { const n = new Notification("ZKCP", { body: tr(p.text) }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* trình duyệt trên Android không cho tạo kiểu này */ }
 }
 /** Gọi khi đổi sang giao dịch khác, để lần hiển thị đầu tiên không bị coi là tin mới. */
 export const forgetTurn = () => { lastTurn = null; };
@@ -123,21 +132,21 @@ export const revealProgress = () => $("progress-box").scrollIntoView({ block: "n
 
 /** Thanh bốn bước và câu "đến lượt ai" ở đầu trang. */
 export function showProgress(p) {
-  const badge = { me: "Đến lượt bạn", seller: "Đang chờ người bán", buyer: "Đang chờ người mua", chain: "Đang chờ mạng Bitcoin", done: "Đã xong", stopped: "Đã dừng" }[p.turn];
-  const key = JSON.stringify([p.step, p.turn, p.text]);
+  const badge = tr({ me: "Đến lượt bạn", seller: "Đang chờ người bán", buyer: "Đang chờ người mua", chain: "Đang chờ mạng Bitcoin", done: "Đã xong", stopped: "Đã dừng" }[p.turn]), text = tr(p.text);
+  const key = JSON.stringify([p.step, p.turn, badge, text]);
   if ($("now").dataset.key === key) return;            // không vẽ lại khi không đổi, để trình đọc màn hình khỏi đọc lặp
   $("now").dataset.key = key;
   notify(p);
-  $("steps").replaceChildren(...STEPS.map((text, i) => {
+  $("steps").replaceChildren(...STEPS.map((name, i) => {
     const li = document.createElement("li");
-    li.textContent = text;
+    li.textContent = tr(name);
     li.className = i + 1 < p.step ? "past" : i + 1 > p.step ? "" : p.turn === "stopped" ? "halted" : "current";
     if (i + 1 === p.step) li.setAttribute("aria-current", "step");
     return li;
   }));
   const b = document.createElement("strong");
   b.textContent = badge; b.className = `badge ${p.turn}`;
-  $("now").replaceChildren(b, ` ${p.text}`);
+  $("now").replaceChildren(b, ` ${text}`);
   document.title = `${p.turn === "me" ? "● " : ""}${badge} · ZKCP`;
 }
 
@@ -145,7 +154,7 @@ export function showProgress(p) {
 export function showPicker(items, selected, fresh) {
   $("picker").hidden = !items.length;
   $("deals").replaceChildren(new Option(fresh, ""), ...items.map((x) => new Option([sats(x.offer.priceSat),
-    x.at && new Date(x.at).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), x.label ?? `h ${short(x.offer.h)}`]
+    x.at && dateTime(x.at), tr(x.label) ?? `h ${short(x.offer.h)}`]
     .filter(Boolean).join(" · "), x.offer.h)));
   $("deals").value = selected ?? "";
 }
@@ -157,9 +166,9 @@ export function autoRefresh(work) {
     if (running || busy()) return;
     running = true;
     try {
-      if (await work() === false) $("updated").textContent = "";
-      else $("updated").textContent = `Tự cập nhật. Lần cuối: ${new Date().toLocaleTimeString("vi-VN")}`;
-    } catch (e) { $("updated").textContent = `Chưa cập nhật được, sẽ tự thử lại (${e?.message ?? e})`; }
+      const more = await work(), at = Date.now();
+      say("updated", more === false ? "" : () => t`Tự cập nhật. Lần cuối: ${clock(at)}`);
+    } catch (e) { say("updated", () => t`Chưa cập nhật được, sẽ tự thử lại (${tr(e?.message ?? String(e))})`); }
     finally { running = false; last = Date.now(); }
   }
   const every = () => (document.hidden ? 60_000 : 20_000);
@@ -190,6 +199,8 @@ export class ImageViewer {
 /** Kết nối ví. Không cần kết nối trước: việc nào cần ví sẽ tự kết nối. */
 export function walletBar() {
   let wallet = null;
+  const hint = () => { if (wallet) $("copy-address").title = t`${wallet.name}: ${wallet.address}\nBấm để chép địa chỉ`; };
+  window.addEventListener("lang", hint);
   const reset = () => {
     wallet = null;
     $("copy-address").hidden = true; $("connect").hidden = false;
@@ -200,8 +211,8 @@ export function walletBar() {
     wallet ??= await connect();
     const { address } = wallet, button = $("copy-address");
     status("wallet-status", "");
-    if (button.dataset.value !== address) { button.dataset.value = address; button.dataset.label = button.textContent = `${address.slice(0, 6)}…${address.slice(-4)}`; }
-    button.title = `${wallet.name}: ${address}\nBấm để chép địa chỉ`;
+    if (button.dataset.value !== address) { button.dataset.value = address; button.textContent = `${address.slice(0, 6)}…${address.slice(-4)}`; button.label = [...button.childNodes]; }
+    hint();
     button.hidden = false; $("connect").hidden = true;
     return wallet;
   };

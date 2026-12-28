@@ -30,7 +30,7 @@ let ctx, last;
 try {
   await new Promise((r) => server.stdout.once("data", r));
   const node = fakeChain();
-  ctx = await chromium.launchPersistentContext(join(dir, "profile"), { executablePath, headless: true, viewport: { width: 900, height: 900 },
+  ctx = await chromium.launchPersistentContext(join(dir, "profile"), { executablePath, headless: true, locale: "vi-VN", viewport: { width: 900, height: 900 },
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
   ctx.setDefaultTimeout(12_000);
   const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent("serviceworker"), id = new URL(worker.url()).host;

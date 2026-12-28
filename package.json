@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/seller.js src/buyer.js src/worker.js --bundle --format=esm --target=es2022 --outdir=public/dist",
+    "build": "esbuild src/seller.js src/buyer.js src/home.js src/worker.js --bundle --format=esm --target=es2022 --outdir=public/dist",
     "start": "npm run build && node server.mjs",
     "test": "node --test test/*.test.mjs",
     "test:python": "node test/cross-python.mjs",

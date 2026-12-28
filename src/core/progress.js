@@ -7,7 +7,7 @@ const SETTLE = 120_000;                                // giao dịch vừa gử
 
 export function waitText(blocks) {
   const hours = Math.round(blocks / 6);
-  return hours < 1 ? "chưa tới 1 giờ" : hours < 48 ? `khoảng ${hours} giờ` : `khoảng ${Math.round(hours / 24)} ngày`;
+  return hours < 1 ? "chưa tới 1 giờ" : hours === 1 ? "khoảng 1 giờ" : hours < 48 ? `khoảng ${hours} giờ` : `khoảng ${Math.round(hours / 24)} ngày`;
 }
 const CONFIRM = "Thường mất khoảng 10 phút.";
 

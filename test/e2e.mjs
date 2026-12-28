@@ -26,7 +26,7 @@ try {
   browser = await chromium.launch({ executablePath });
   const errors = [];
   async function open(page) {                          // mỗi vai một trình duyệt riêng, không chung localStorage
-    const context = await browser.newContext({ acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"], viewport: { width: 1000, height: 900 } }), key = newKey(), p = await context.newPage();
+    const context = await browser.newContext({ acceptDownloads: true, locale: "vi-VN", permissions: ["clipboard-read", "clipboard-write"], viewport: { width: 1000, height: 900 } }), key = newKey(), p = await context.newPage();
     await node.route(context);
     await p.exposeFunction("walletSign", (psbt) => signAsUnisat(psbt, key));
     await p.exposeFunction("walletPay", (to, sat) => node.pay(to, sat));
@@ -57,7 +57,21 @@ try {
 
   const seller = await open("seller"), buyer = await open("buyer");
   const now = (p, re, timeout) => says(p, "now", re, timeout);
-  const snap = async (p, name) => { if (shots) await p.screenshot({ path: join(shots, `${name}.png`), fullPage: true }); };
+  /** Đổi sang tiếng Anh, tiếng Trung ngay tại màn hình này: mọi chữ đang hiện (kể cả trong mục gập) phải đổi theo. */
+  const otherLanguages = async (p) => {
+    const closed = await p.evaluate(() => [...document.querySelectorAll("details:not([open])")].map((x) => { x.open = true; return x.dataset.was = "closed"; }).length);
+    const seen = [];
+    for (const lang of ["en", "zh", "vi"]) {
+      await p.selectOption("#lang", lang);
+      const text = (await p.innerText("body")).replaceAll("Tiếng Việt", "") + await p.title();
+      seen.push(text);
+      if (lang !== "vi") assert.deepEqual(text.split("\n").filter((x) => /[À-ÖØ-öø-ỹ]/.test(x)), [], `còn tiếng Việt trong bản ${lang}`);
+      assert.equal(/[\u4e00-\u9fff]/.test(text.replaceAll("简体中文", "").replace(/^中$/m, "")), lang === "zh", lang);
+    }
+    assert.equal(new Set(seen).size, 3);
+    if (closed) await p.evaluate(() => { for (const x of document.querySelectorAll("[data-was]")) { x.open = false; delete x.dataset.was; } });
+  };
+  const snap = async (p, name) => { await otherLanguages(p); if (shots) await p.screenshot({ path: join(shots, `${name}.png`), fullPage: true }); };
   const pickNew = (p) => p.selectOption("#deals", "");
   const sale = () => seller.evaluate(() => JSON.parse(localStorage.getItem("zkcp.sales"))[0]);
   const sell = async () => {                           // bấm một nút, nhận link
@@ -71,6 +85,7 @@ try {
       assert.equal(await seller.evaluate(() => getSelection().toString()), "");
       assert.notEqual(await seller.evaluate(() => document.activeElement.id), id);
     }
+    await seller.waitForFunction(() => ![...document.querySelectorAll("button")].some((x) => x.textContent === "Đã chép"));
     return link;
   };
   const check = async () => { await buyer.fill("#trusted-d", (await sale()).offer.d); await buyer.click("#verify"); };
@@ -95,13 +110,14 @@ try {
   assert.equal(await seller.isVisible("#share-link"), false);
   const offer = await save(seller, () => seller.click("#save-offer"), "offer.json"), pi = await save(seller, () => seller.click("#save-pi"), "pi.bin");
   const { k } = await sale();
+  await otherLanguages(seller); assert.equal(await seller.isEnabled("#save-pi"), true, "đổi ngôn ngữ không được làm mất pi");
   assert.ok(!readFileSync(offer, "utf8").includes(k) && !readFileSync(pi).includes(Buffer.from(k, "hex")), "không được lộ k");
   await now(buyer, /Mở link người bán/); assert.equal(await buyer.isVisible("#verify"), false);
   await buyer.setInputFiles("#offer-file", offer); await buyer.locator("#verify").waitFor();
   assert.equal(await buyer.inputValue("#trusted-d"), "", "mã ảnh không được tự điền từ offer");
   assert.ok(!(await buyer.innerText("main")).includes((await sale()).offer.d), "không được mời người mua chép mã ảnh từ offer");
   const forged = readFileSync(pi); forged[forged.length >> 1] ^= 1; writeFileSync(join(dir, "forged.bin"), forged);
-  await buyer.setInputFiles("#pi-file", join(dir, "forged.bin")); await check(); await says(buyer, "verify-status", /không phải của lần bán này/);
+  await buyer.setInputFiles("#pi-file", join(dir, "forged.bin")); await check(); await says(buyer, "verify-status", /không phải của lần bán này/); await otherLanguages(buyer);
   assert.equal(await buyer.isVisible("#pay"), false);
   await buyer.setInputFiles("#pi-file", pi); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
   const lock = await save(buyer, () => buyer.click("#pay"), "lock.json"); await now(buyer, /chờ 1 xác nhận/);
@@ -125,12 +141,12 @@ try {
   await seller.click("#invert"); await seller.keyboard.press("Control+z"); assert.equal(await seller.evaluate(() => localStorage.getItem("zkcp.paint")), drawn);
   await seller.click("#clear"); await seller.setInputFiles("#image-file", png);   // PNG đã tải về, mở lại phải ra đúng ảnh cũ
   await seller.waitForFunction((x) => localStorage.getItem("zkcp.paint") === x, drawn);
-  await seller.setInputFiles("#image-file", { name: "x.png", mimeType: "image/png", buffer: Buffer.from("hỏng") }); await says(seller, "image-status", /Không đọc được/);
+  await seller.setInputFiles("#image-file", { name: "x.png", mimeType: "image/png", buffer: Buffer.from("hỏng") }); await says(seller, "image-status", /Không đọc được/); await otherLanguages(seller);
   await snap(seller, "1-ban-tao");
   const link = await sell(), id = link.split("#")[1];
   await snap(seller, "2-ban-gui-link");
   await pickNew(buyer); await snap(buyer, "3-mua-mo-link");
-  await buyer.fill("#link", id); await buyer.click("#open-link"); await says(buyer, "link-status", /Đây là mã ảnh/);
+  await buyer.fill("#link", id); await buyer.click("#open-link"); await says(buyer, "link-status", /Đây là mã ảnh/); await otherLanguages(buyer);
   await buyer.fill("#link", link); await buyer.click("#open-link"); await buyer.locator("#verify").waitFor();
   await buyer.fill("#trusted-d", link); await says(buyer, "d-check", /Đây là link/);
   await buyer.fill("#trusted-d", "0".repeat(64)); await says(buyer, "d-check", /không khớp/);
@@ -141,8 +157,8 @@ try {
   const junk = await fetch(`${URL_}/api/deals/${id}/locks`, { method: "POST", body: JSON.stringify(makeLock((await sale()).offer, newKey().pub, 9999)) });
   assert.equal(junk.status, 201);
   await now(seller, /đang trả tiền/);
-  await buyer.evaluate(() => { window.balance = 500; }); await buyer.click("#pay"); await says(buyer, "pay-status", /Ví chỉ có 500 sat/);
-  await buyer.evaluate(() => { window.balance = 1e6; window.refuse = true; }); await buyer.click("#pay"); await says(buyer, "pay-status", /đã hủy trong ví/);
+  await buyer.evaluate(() => { window.balance = 500; }); await buyer.click("#pay"); await says(buyer, "pay-status", /Ví chỉ có 500 sat/); await otherLanguages(buyer);
+  await buyer.evaluate(() => { window.balance = 1e6; window.refuse = true; }); await buyer.click("#pay"); await says(buyer, "pay-status", /đã hủy trong ví/); await otherLanguages(buyer);
   await buyer.evaluate(() => { window.refuse = false; });
   node.mine(200); await buyer.click("#pay");           // hủy rồi để quá hạn: phải tự làm khoản khóa mới
   await now(buyer, /chờ 1 xác nhận/); await now(seller, /chờ 1 xác nhận/);
@@ -164,7 +180,7 @@ try {
   await buyer.click("summary:text('Đổi hạn hoàn tiền')"); await buyer.fill("#refund-blocks", "10");
   await buyer.click("#pay"); await now(buyer, /chờ 1 xác nhận/);
   node.mine(5); await now(buyer, /Đang chờ người bán/);
-  await seller.locator("#open-other").waitFor({ timeout: 40_000 }); await seller.click("#open-other"); await now(seller, /quá sát hạn/);
+  await seller.locator("#open-other").waitFor({ timeout: 40_000 }); await seller.click("#open-other"); await now(seller, /quá sát hạn/); await otherLanguages(seller);
   assert.equal(await seller.isVisible("#claim"), false);
   node.mine(5); await now(buyer, /lấy lại tiền ngay/); await snap(buyer, "10-mua-hoan-tien");
   await buyer.click("#refund"); await now(buyer, /đã lấy lại tiền/i); await now(seller, /đã lấy lại tiền/);
@@ -173,7 +189,7 @@ try {
   // Ngừng bán, và server hỏng khi đang gửi lock
   await pickNew(seller); const link4 = await sell();
   await buyer.goto(link4); await buyer.reload(); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
-  await seller.click("summary:text('Ngừng bán')"); await seller.click("#unshare"); await now(seller, /không còn trên server/);
+  await seller.click("summary:text('Ngừng bán')"); await seller.click("#unshare"); await now(seller, /không còn trên server/); await otherLanguages(seller);
   const byHand = await save(buyer, () => buyer.click("#pay"), "lock4.json");
   await buyer.locator("#save-lock").waitFor();
   node.mine(); await seller.setInputFiles("#lock-file", byHand); await now(seller, /Đến lượt bạn/);
@@ -187,6 +203,15 @@ try {
   await pickNew(seller); await sell();
   assert.ok((await seller.evaluate(() => localStorage.getItem("zkcp.sales"))).includes("mạng-cũ"));
   step("dữ liệu của mạng khác được bỏ qua nhưng vẫn giữ nguyên");
+
+  // Lần đầu vào thì theo ngôn ngữ của trình duyệt, sau đó nhớ lựa chọn trên mọi trang
+  for (const [locale, title] of [["vi-VN", /không cần tin nhau/], ["zh-CN", /无需互相信任/], ["en-GB", /without trusting/], ["fr-FR", /without trusting/]]) {
+    const p = await (await browser.newContext({ locale })).newPage();
+    await p.goto(URL_); assert.match(await p.textContent("h1"), title);
+    await otherLanguages(p); await p.selectOption("#lang", "zh"); await p.goto(`${URL_}/buyer.html`); assert.equal(await p.textContent("h1"), "买图片");
+    await p.close();
+  }
+  step("ba ngôn ngữ: theo trình duyệt, nhớ lựa chọn, và đổi được ở mọi màn hình");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
