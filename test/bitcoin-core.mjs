@@ -48,9 +48,8 @@ export async function bitcoinCore() {
       for (const tx of (await rpc("getblock", await rpc("getblockhash", scanned + 1), 2)).tx) add(tx, { confirmed: true, block_height: scanned + 1 });
     for (const txid of await rpc("getrawmempool")) if (!known.has(txid)) add(await rpc("getrawtransaction", txid, 1), { confirmed: false });
   }
-  let syncing = Promise.resolve();
   async function addressTxs(address) {
-    await (syncing = syncing.catch(() => {}).then(sync));                 // hai trang hỏi cùng lúc thì làm lần lượt
+    await sync();
     const pays = (o) => o?.scriptpubkey_address === address;
     return [...known.values()].filter((tx) => tx.vout.some(pays) || tx.vin.some((i) => pays(known.get(i.txid)?.vout[i.vout])));
   }
@@ -72,7 +71,7 @@ export async function bitcoinCore() {
     /** Trả tiền vào địa chỉ, như khi ví gửi tiền. */
     pay: (address, value) => rpc("sendtoaddress", toNode(address), (value / 1e8).toFixed(8)),
     mine: async (blocks = 1) => rpc("generatetoaddress", blocks, await rpc("getnewaddress")),
-    /** Dùng trong Node: mọi fetch tới API testnet4 đi vào node này. */
+    /** Mọi fetch tới API testnet4 đi vào node này. */
     install() {
       const real = globalThis.fetch;
       globalThis.fetch = async (target, options = {}) => {
@@ -81,10 +80,5 @@ export async function bitcoinCore() {
         return new Response(body, { status });
       };
     },
-    /** Dùng trong Playwright. */
-    route: (context) => context.route(/\/testnet4\/api\//, async (route) => {
-      const { status, body } = await answer(route.request().url(), route.request().method(), route.request().postData() ?? "");
-      return route.fulfill({ status, body, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } }).catch(() => {});   // trang vừa tải lại
-    }),
   };
 }

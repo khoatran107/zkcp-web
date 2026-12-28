@@ -107,31 +107,27 @@ Interface text is written in Vietnamese directly in the code, and the translatio
 
 ## Tests
 
-    npm test              # cryptography, fraud, HTLC, timeouts
-    npm run test:e2e      # the whole trade in Chromium, with a fake UniSat wallet
-    node test/unisat.mjs <folder of the unpacked UniSat extension>
+    npm test              # whole trade, cryptography, fraud, HTLC, timeouts
 
-- `test:e2e` needs Playwright's Chromium, or set `CHROMIUM=/usr/bin/google-chrome`. It takes about 1 minute.
-- **The HTLC and browser tests run on a real Bitcoin Core 29 node, so Docker must be running.** `test/bitcoin-core.mjs` starts a private regtest node in a temporary container and removes it at the end. The first run downloads the image (about 60 MB). No coins are needed.
+- **The whole-trade and HTLC tests run on a real Bitcoin Core 29 node, so Docker must be running.** `test/bitcoin-core.mjs` starts a private regtest node in a temporary container and removes it at the end. The first run downloads the image (about 60 MB). No coins are needed.
 - The app itself still runs in Testnet4 mode. The helper answers its Esplora requests from the node and only converts the address prefix (`tb1` to `bcrt1` and back). The scripts and signatures are the same on both networks.
-- `unisat.mjs` signs with the real extension, but answers in place of UniSat's server API, because that server blocks automated browsers.
 
 ## Test scenarios
 
-Test names are in Vietnamese; the tables below describe what each one checks. The browser test (`test/e2e.mjs`) covers all three groups in one run, so it has no command per group: use `npm run test:e2e`.
+Test names are in Vietnamese; the tables below describe what each one checks. They cover the protocol without a browser: the whole-trade test runs the real prover, verifier, `server.mjs` and Bitcoin Core, and signs with the same library as UniSat. The web pages and signing with the UniSat extension have no automated tests.
 
 ### Successful trade
 
 | Scenario | Expected result | File |
 |---|---|---|
-| The seller creates a link, the buyer checks the proof and locks the payment, the seller claims it | The buyer's page unlocks the image | `test/e2e.mjs` |
-| The same trade with files sent by hand instead of a link | The buyer's page unlocks the image | `test/e2e.mjs` |
+| A whole trade: the seller creates the proof and uploads it, the buyer downloads and checks it and locks the payment, the seller claims it | The seller is paid, and the buyer unlocks exactly the original image | `test/trade.test.mjs` |
 | The seller claims with the right `k` and signature | The transaction is accepted, and the buyer reads `k` from it even before it confirms | `test/htlc.test.mjs` |
 | An honest proof is created and verified | The proof is accepted | `test/core.test.mjs` |
 
+    node --test test/trade.test.mjs
     node --test --test-name-pattern="^claim:|^prove/verify" test/htlc.test.mjs test/core.test.mjs
 
-These two tests also contain some of the fraud cases below.
+The last two tests also contain some of the fraud cases below.
 
 ### Fraud
 
@@ -143,7 +139,6 @@ These two tests also contain some of the fraud cases below.
 | Someone claims with a wrong `k` | The transaction is rejected | `test/htlc.test.mjs` |
 | A thief who has seen `k` signs with their own key, or changes the receiving address | The transaction is rejected | `test/htlc.test.mjs` |
 | `lock.json` is modified (deadline, key or `h`) | The seller's side refuses the file | `test/htlc.test.mjs` |
-| The buyer is given a forged `pi.bin`, or an image hash that doesn't match | The page doesn't offer to lock the payment | `test/e2e.mjs` |
 
     node --test test/cheat-*.test.mjs test/core.test.mjs
     node --test --test-name-pattern="^claim:|lock\.json" test/htlc.test.mjs
@@ -155,7 +150,7 @@ These two tests also contain some of the fraud cases below.
 | The buyer asks for a refund before the deadline | The transaction is rejected | `test/htlc.test.mjs` |
 | The buyer asks for a refund after the deadline | The transaction is accepted, and `k` stays secret | `test/htlc.test.mjs` |
 | The seller tries to claim within the safety margin | The app refuses, so `k` is not revealed | `test/htlc.test.mjs`, `test/progress.test.mjs` |
-| The seller never claims | The buyer's page offers a refund, and the buyer gets the money back | `test/e2e.mjs` |
+| The seller never claims | Once the deadline passes, the buyer's next step is the refund | `test/progress.test.mjs` |
 
     node --test --test-name-pattern="^refund:|offer" test/htlc.test.mjs
     node --test test/progress.test.mjs
