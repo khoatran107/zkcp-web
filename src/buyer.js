@@ -100,8 +100,15 @@ async function deliverLock(h) {
   if (!dealId) return false;
   try { await sendLock(dealId, lock); deals.patch(h, { lockSent: true }); return true; } catch { return false; }
 }
+const MAX_REFUND = 4320, minRefund = (offer) => NETWORKS[offer.network].claimMargin + 4;   // block; ngắn hơn thì người bán không kịp nhận
+/** Trả về lý do hạn hoàn tiền chưa dùng được, hoặc null. */
+function refundProblem(offer) {
+  const blocks = Number($("refund-blocks").value), min = minRefund(offer);
+  return Number.isInteger(blocks) && blocks >= min && blocks <= MAX_REFUND ? null : `Hạn hoàn tiền phải từ ${min} đến ${MAX_REFUND} block`;
+}
 action("pay", "pay-status", async () => {
-  const h = current, { offer } = deals.get(h), net = chain(offer.network), { claimMargin } = NETWORKS[offer.network];
+  const h = current, { offer } = deals.get(h), net = chain(offer.network), { claimMargin } = NETWORKS[offer.network], feeRate = Number($("fee-rate").value);
+  if (!(feeRate >= 1 && feeRate <= 500)) throw new Error("Mức phí phải từ 1 đến 500 sat/vB");
   status("pay-status", () => t`Đang kết nối ví...`);
   const w = await wallet.get();
   let { lock } = deals.get(h);
@@ -111,16 +118,16 @@ action("pay", "pay-status", async () => {
     if (state.tip + claimMargin >= lock.refundHeight) lock = null;   // để quá lâu, người bán sẽ không kịp nhận: làm khoản khóa mới
   }
   if (!lock) {
-    const blocks = Number($("refund-blocks").value), min = claimMargin + 4;
-    if (!Number.isInteger(blocks) || blocks < min || blocks > 4320) throw new Error(`Hạn hoàn tiền phải từ ${min} đến 4320 block`);
-    lock = makeLock(offer, w.pubkey, (await net.tip()) + blocks);
+    const problem = refundProblem(offer);
+    if (problem) throw new Error(problem);
+    lock = makeLock(offer, w.pubkey, (await net.tip()) + Number($("refund-blocks").value));
     deals.patch(h, { lock, lockSent: false });         // lưu trước khi trả tiền: mất lock là mất đường lấy lại tiền
   }
   await deliverLock(h);                                // hỏng thì vẫn trả tiền được, sau đó trang sẽ nhắc tự gửi file
   const balance = await w.balance?.();
   if (balance < offer.priceSat) throw new Error(`Ví chỉ có ${sats(balance)}, chưa đủ ${sats(offer.priceSat)} và phí mạng. Hãy nạp thêm rồi bấm lại.`);
   status("pay-status", () => t`Đang chờ bạn duyệt trong ${w.name}...`);
-  const payTxid = await w.pay(lock.address, offer.priceSat, Number($("fee-rate").value));
+  const payTxid = await w.pay(lock.address, offer.priceSat, feeRate);
   deals.patch(h, { payTxid });
   status("pay-status", "");
   if (!deals.get(h).lockSent) downloadJson("lock.json", lock);
@@ -189,7 +196,7 @@ function render() {
   $("pay").textContent = t`Khóa ${sats(offer.priceSat)}`;
   $("refund-blocks").disabled = !!lock;
   review("pay-review", [[t`Bạn khóa`, t`${sats(offer.priceSat)}, cộng phí mạng`],
-    [t`Nếu người bán không giao`, t`Lấy lại được tiền sau ${tr(waitText(Number($("refund-blocks").value) || 0))}`]]);
+    [t`Nếu người bán không giao`, tr(refundProblem(offer)) ?? t`Lấy lại được tiền sau ${tr(waitText(Number($("refund-blocks").value)))}`]]);
   $("lock-box").hidden = !deal.payTxid || !!deal.lockSent || !["sent", "confirming", "waiting"].includes(p.code);
   $("lock-note").textContent = deal.dealId ? t`Chưa gửi được qua server, trang đang tự thử lại. Nếu vẫn thấy mục này, hãy tự gửi file cho người bán: họ cần nó để nhận tiền.`
     : t`Người bán cần file này để nhận tiền và giao chìa khóa mở ảnh. Hãy gửi file lock.json vừa tải xuống cho họ.`;
@@ -207,7 +214,7 @@ function show(h) {
   if (h !== current) for (const id of ["pay-status", "result-status", "verify-status", "link-status"]) status(id, "");
   current = deal ? h : null; chainState = null; incoming = null;
   forgetTurn();
-  if (deal) $("refund-blocks").value = NETWORKS[deal.offer.network].refundBlocks;
+  if (deal) { const box = $("refund-blocks"); box.min = minRefund(deal.offer); box.max = MAX_REFUND; box.value = NETWORKS[deal.offer.network].refundBlocks; }
   render();
 }
 $("deals").addEventListener("change", () => {

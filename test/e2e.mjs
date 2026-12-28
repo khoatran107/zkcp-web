@@ -177,7 +177,14 @@ try {
   await buyer.goto((await sell()));
   await buyer.reload(); await check(); await now(buyer, /khóa tiền để mua/, 40_000);
   await pickNew(seller);
-  await buyer.click("summary:text('Đổi hạn hoàn tiền')"); await buyer.fill("#refund-blocks", "10");
+  await buyer.click("summary:text('Đổi hạn hoàn tiền')");
+  for (const bad of ["-5", "", "9", "12.5", "4321"]) {  // báo ngay khi gõ, và bấm khóa tiền cũng không qua
+    await buyer.fill("#refund-blocks", bad); await says(buyer, "pay-review", /phải từ 10 đến 4320 block/);
+    await buyer.click("#pay"); await says(buyer, "pay-status", /phải từ 10 đến 4320 block/);
+  }
+  await otherLanguages(buyer); await buyer.fill("#refund-blocks", "10"); await says(buyer, "pay-review", /tiền sau khoảng 2 giờ/);
+  await buyer.fill("#fee-rate", "-1"); await buyer.click("#pay"); await says(buyer, "pay-status", /Mức phí phải từ 1/); await buyer.fill("#fee-rate", "2");
+  assert.ok(await buyer.evaluate(() => JSON.parse(localStorage.getItem("zkcp.deals"))[0].lock === undefined), "số sai thì chưa được tạo khoản khóa");
   await buyer.click("#pay"); await now(buyer, /chờ 1 xác nhận/);
   node.mine(5); await now(buyer, /Đang chờ người bán/);
   await seller.locator("#open-other").waitFor({ timeout: 40_000 }); await seller.click("#open-other"); await now(seller, /quá sát hạn/); await otherLanguages(seller);
