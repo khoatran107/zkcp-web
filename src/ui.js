@@ -123,7 +123,7 @@ function notify(p) {
   lastTurn = p.turn;
   $("notify").hidden = !(waiting && canNotify() && Notification.permission === "default");
   if (!news || !document.hidden || !canNotify() || Notification.permission !== "granted") return;
-  try { const n = new Notification("ZKCP", { body: tr(p.text) }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* browsers on Android do not allow creating them this way */ }
+  try { const n = new Notification("ZKCP-88", { body: tr(p.text) }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* browsers on Android do not allow creating them this way */ }
 }
 /** Called when switching to another deal, so the first render is not treated as news. */
 export const forgetTurn = () => { lastTurn = null; };
@@ -147,7 +147,7 @@ export function showProgress(p) {
   const b = document.createElement("strong");
   b.textContent = badge; b.className = `badge ${p.turn}`;
   $("now").replaceChildren(b, ` ${text}`);
-  document.title = `${p.turn === "me" ? "● " : ""}${badge} · ZKCP`;
+  document.title = `${p.turn === "me" ? "● " : ""}${badge} · ZKCP-88`;
 }
 
 /** The list of deals saved on this device. */
