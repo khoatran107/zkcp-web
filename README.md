@@ -1,114 +1,161 @@
-# ZKCP web: mua bán ảnh bằng Bitcoin mà không cần tin nhau
+# ZKCP web: trading images for bitcoin without trust
 
-Người bán và người mua trao đổi một ảnh trắng đen 88×88 lấy bitcoin, không cần bên trung gian giữ tiền:
+A seller and a buyer exchange an 88×88 black-and-white image for bitcoin, with no middleman holding the money:
 
-- Người bán chỉ nhận được tiền khi công khai khóa `k` mở ảnh (Bitcoin HTLC).
-- Trước khi trả tiền, người mua kiểm tra một bằng chứng không tiết lộ thông tin (ZKBoo) rằng `k` thật sự mở ra đúng ảnh họ muốn.
-- Người bán không nhận tiền thì người mua lấy lại được tiền sau thời hạn.
+- The seller only gets paid by making public the key `k` that unlocks the image (a Bitcoin HTLC).
+- Before paying, the buyer checks a zero-knowledge proof (ZKBoo) that `k` really unlocks the image they want.
+- If the seller never claims the payment, the buyer can take it back after a deadline.
 
-Đây là bản demo để học (*zero-knowledge contingent payment*), chỉ chạy trên **Bitcoin Testnet4** với ví **UniSat**. Phần mật mã tự viết và chưa được kiểm định, không dùng cho tiền thật.
+This is a learning demo of a *zero-knowledge contingent payment*. It only runs on **Bitcoin Testnet4** with the **UniSat** wallet. The cryptography is written from scratch and has not been audited, so do not use it with real money.
 
-## Chạy trên máy
+The interface is available in Vietnamese, English and Chinese. The source strings and code comments are in Vietnamese. This README uses the English button labels.
 
-Cần Node.js 24 trở lên, và Chrome có extension UniSat đã chuyển sang Testnet4.
+## Running it locally
+
+You need Node.js 24 or newer, and Chrome with the UniSat extension switched to Testnet4.
 
     npm ci
     npm start          # http://127.0.0.1:5173
 
-Để thử một mình: mở trang bán và trang mua ở hai profile Chrome khác nhau, mỗi profile một ví UniSat. Ví bên mua cần một ít coin Testnet4 lấy từ faucet.
+To try both sides yourself, open the seller page and the buyer page in two different Chrome profiles, each with its own UniSat wallet. The buyer's wallet needs a small amount of Testnet4 coins from a faucet.
 
-## Quy trình
+## How a trade works
 
-| Bước | Ai | Việc | Ký bằng |
+| Step | Who | What happens | Signed with |
 |---|---|---|---|
-| 1 | Bán | Vẽ hoặc mở ảnh, đặt giá, bấm "Tạo link bán" (tạo k, c, h, d, pi rồi tải lên). Gửi link, và công bố mã ảnh (d) ở kênh khác | |
-| 2 | Mua | Mở link, nhập mã ảnh, kiểm tra pi, bấm "Khóa tiền" (tạo HTLC, gửi lock cho người bán, rồi trả tiền) | UniSat `sendBitcoin` |
-| 3 | Bán | Trang tự báo khi tiền đã vào HTLC và đủ điều kiện. Bấm "Nhận tiền" (claim bằng k) | UniSat `signPsbt` |
-| 4 | Mua | Trang tự đọc k trên blockchain rồi mở ảnh. Nếu quá hạn thì hiện nút "Lấy lại tiền" (refund) | UniSat `signPsbt` |
+| 1 | Seller | Draws or opens an image, sets a price and presses "Create sale link" (creates k, c, h, d and pi, then uploads). Sends the link, and publishes the image hash (d) through another channel | |
+| 2 | Buyer | Opens the link, enters the image hash, checks pi, and presses the "Lock" button (creates the HTLC, sends the lock to the seller, then pays) | UniSat `sendBitcoin` |
+| 3 | Seller | The page says when the money is in the HTLC and safe to claim. Presses the "Claim" button (claims with k) | UniSat `signPsbt` |
+| 4 | Buyer | The page reads k from the blockchain and unlocks the image. After the deadline, a "Get refund" button appears instead | UniSat `signPsbt` |
 
-Trang tự cập nhật từ blockchain và luôn ghi rõ đến lượt ai. Đóng trang rồi mở lại thì làm tiếp từ chỗ cũ. Giao diện có tiếng Việt, Anh và Trung.
+The page updates itself from the blockchain and always says whose turn it is. You can close it and continue later from the same point.
 
-Không dùng server cũng được: người bán chọn "Chỉ tạo file" và gửi `offer.json`, `pi.bin`; người mua gửi lại `lock.json`.
+The server is optional: the seller can choose "Create files only" and send `offer.json` and `pi.bin` directly, and the buyer sends back `lock.json`.
 
-## Giao thức
+## Protocol
 
-| Ký hiệu | Là gì | Ai biết |
+| Symbol | What it is | Who knows it |
 |---|---|---|
-| `m` | Ảnh, file PBM (P4) 977 byte | Người bán; người mua sau khi mua |
-| `k` | Khóa ngẫu nhiên 32 byte, mới cho mỗi lần bán | Người bán; công khai sau khi claim |
-| `d` | `Poseidon(m)`, "mã ảnh" | Công khai |
-| `h` | `SHA256(k)` | Công khai |
-| `c` | `m + keystream(k) mod P`, keystream là Poseidon chạy với bộ đếm | Ai có link |
-| `pi` | Bằng chứng: biết `m`, `k` sao cho `SHA256(k) = h`, `Poseidon(m) = d`, `c = Enc_k(m)` | Ai có link |
+| `m` | The image, a 977-byte PBM (P4) file | The seller; the buyer after the purchase |
+| `k` | A random 32-byte key, new for every sale | The seller; public after the claim |
+| `d` | `Poseidon(m)`, the image hash | Public |
+| `h` | `SHA256(k)` | Public |
+| `c` | `m + keystream(k) mod P`, where the keystream is Poseidon in counter mode | Anyone with the link |
+| `pi` | Proof of knowing `m` and `k` such that `SHA256(k) = h`, `Poseidon(m) = d` and `c = Enc_k(m)` | Anyone with the link |
 
-`pi` dùng ZKBoo với Fiat-Shamir, 137 vòng (xác suất gian lận khoảng 2⁻⁸⁰), nặng khoảng 36 MB, không cần trusted setup.
+`pi` uses ZKBoo with Fiat–Shamir and 137 rounds (a cheating probability of about 2⁻⁸⁰). It is about 36 MB and needs no trusted setup.
 
-HTLC là một địa chỉ P2WSH của script (`src/core/htlc.js`):
+The HTLC is a P2WSH address for this script (`src/core/htlc.js`):
 
     OP_IF
-        OP_SHA256 <h> OP_EQUALVERIFY <khóa người bán> OP_CHECKSIG             claim
+        OP_SHA256 <h> OP_EQUALVERIFY <seller key> OP_CHECKSIG             claim
     OP_ELSE
-        <hạn hoàn tiền> OP_CLTV OP_DROP <khóa người mua> OP_CHECKSIG         refund
+        <refund height> OP_CLTV OP_DROP <buyer key> OP_CHECKSIG           refund
     OP_ENDIF
 
-- **Khoảng an toàn** (`claimMargin`, 1 đến 144 block, mặc định 6, người bán chọn khi tạo offer): gần hạn hoàn tiền hơn mức đó thì trang không cho claim, vì k có thể lộ ra mà giao dịch chưa kịp được xác nhận. Hạn hoàn tiền phải dài hơn nó ít nhất 4 block.
-- PSBT gửi cho UniSat không chứa k. App nhận chữ ký về, tự kiểm tra, rồi mới ghép k.
-- Blockchain đọc và ghi qua blockstream.info, dự phòng là mempool.space (`NETWORKS` trong `htlc.js`).
+- **Safety margin** (`claimMargin`, 1 to 144 blocks, default 6, chosen by the seller when creating the offer): the page refuses to claim when the refund deadline is this close, because k could become public before the claim confirms. The refund deadline must be at least 4 blocks longer than the margin.
+- The PSBT sent to UniSat does not contain k. The app takes the signature back, checks it, and only then adds k.
+- The blockchain is read and written through blockstream.info, with mempool.space as a fallback (`NETWORKS` in `htlc.js`).
 
-## Kho tạm trên server
+## Temporary storage on the server
 
-Server giữ file trong `data/deals/` (đổi bằng `DATA_DIR`) để hai bên không cần online cùng lúc.
+The server keeps files in `data/deals/` (change it with `DATA_DIR`), so the two sides don't have to be online at the same time.
 
-- pi được giữ 1 ngày; offer và lock 35 ngày, vì hạn hoàn tiền có thể tới khoảng 30 ngày. Tối đa 5 GB, 48 MB mỗi pi, 10 lock mỗi lần bán (`LIMITS` trong `storage.mjs`).
-- Link là `buyer.html#<id>` với `id = SHA256(offer.json)`, nên kho tạm không thể sửa giá hay khóa nhận tiền mà không bị phát hiện.
-- k, ảnh gốc và khóa ví không bao giờ được tải lên. Người bán đọc lock và xóa lần bán bằng một token ngẫu nhiên, server chỉ giữ SHA256 của token.
+- pi is kept for 1 day. The offer and locks are kept for 35 days, because the refund deadline can be up to about 30 days away. The limits are 5 GB in total, 48 MB per pi and 10 locks per sale (`LIMITS` in `storage.mjs`).
+- The link is `buyer.html#<id>` with `id = SHA256(offer.json)`, so the storage cannot change the price or the seller's key without being noticed.
+- k, the original image and the wallet keys are never uploaded. The seller reads locks and removes a sale with a random token, and the server only keeps the token's SHA256.
 
-## Giới hạn đã biết
+## Known limits
 
-- Sau khi người bán claim, k là công khai: ai có link (tức là có c) đều mở được ảnh. Vì vậy mỗi người mua nên có một link riêng.
-- `pi` chỉ chứng minh ảnh khớp với d ghi trong offer. Người mua phải lấy d từ nguồn tin được, khác với chỗ gửi link.
-- Server cũng phục vụ mã của trang, nên người dùng phải tin người chạy nó, hoặc tự chạy bản của mình.
-- k, ảnh và lock chỉ nằm trong localStorage, chưa có chức năng sao lưu. Người bán xóa dữ liệu trình duyệt trước khi claim là mất k; người mua mất lock thì trang không giúp lấy lại tiền được.
-- Chưa có nút tăng phí khi giao dịch bị kẹt.
+- Once the seller claims, k is public, so anyone with the link (and therefore c) can unlock the image. Each buyer should get their own link.
+- `pi` only proves that the image matches the d written in the offer. The buyer has to get d from a source they trust, separate from the link.
+- The server also delivers the page's code, so users have to trust whoever runs it, or run their own copy.
+- k, the image and the locks exist only in localStorage, and there is no backup feature yet. If the seller clears their browser data before claiming, k is lost. If the buyer loses the lock, the page cannot help them get a refund.
+- There is no button to raise the fee of a stuck transaction.
 
-## Đưa lên server
+## Deploying to a server
 
-Cần Docker, một tên miền trỏ về IP của server, và cổng 80, 443 đang trống và mở ra ngoài.
+You need Docker, a domain name pointing to the server's IP, and ports 80 and 443 free and open to the internet.
 
-    cp .env.example .env            # sửa DOMAIN thành tên miền của bạn
-    docker compose up -d --build    # chạy lại lệnh này sau mỗi lần git pull
-    docker compose logs -f          # xem log
+    cp .env.example .env            # set DOMAIN to your domain name
+    docker compose up -d --build    # run this again after every git pull
+    docker compose logs -f          # view the logs
 
-- `app` chạy `server.mjs`, không mở cổng ra ngoài. `caddy` nhận 80/443, tự xin và gia hạn chứng chỉ HTTPS.
-- File của kho tạm nằm trong volume `deals`, còn nguyên khi khởi động lại hay build lại. `docker compose down -v` sẽ xóa cả volume này.
-- Dùng reverse proxy khác thay cho Caddy: phải có HTTPS, giữ nguyên header `Host`, ghi IP thật vào cuối `X-Forwarded-For`, cho phép body 48 MB, và app chạy với `TRUST_PROXY=1`.
+- `app` runs `server.mjs` and exposes no port to the outside. `caddy` listens on 80/443 and gets and renews the HTTPS certificate by itself.
+- The stored files live in the `deals` volume and survive restarts and rebuilds. `docker compose down -v` deletes that volume too.
+- To use another reverse proxy instead of Caddy, it must provide HTTPS, keep the `Host` header, append the real IP to `X-Forwarded-For` and allow 48 MB request bodies, and the app must run with `TRUST_PROXY=1`.
 
-## Mã nguồn
+## Source code
 
-    server.mjs            phục vụ trang và API của kho tạm
-    storage.mjs           lưu file, phân quyền, hạn dùng, giới hạn
-    public/               ba trang HTML và CSS
-    src/core/             giao thức, không đụng tới giao diện
-      field, cipher         Poseidon, mã hóa, băm ảnh
-      zkboo                 tạo và kiểm tra pi
+    server.mjs            serves the pages and the storage API
+    storage.mjs           files, access control, expiry, limits
+    public/               the three HTML pages and the CSS
+    src/core/             the protocol, independent of the interface
+      field, cipher         Poseidon, encryption, image hashing
+      zkboo                 creating and verifying pi
       htlc, deal            script, PSBT, offer.json, lock.json
-      chain, progress       đọc blockchain; đang ở bước nào, đến lượt ai
-    src/                  giao diện
-      seller, buyer, home   ba trang
-      ui, paint, picture    phần dùng chung, bảng vẽ, đổi PNG/JPG sang 88×88
-      wallet, transfer      UniSat, gửi file qua kho tạm
-      i18n, messages        đổi ngôn ngữ, bảng dịch
-    test/                 test; reference/ là bản Python gốc của phần mật mã
+      chain, progress       reading the blockchain; current step and whose turn it is
+    src/                  the interface
+      seller, buyer, home   the three pages
+      ui, paint, picture    shared parts, drawing board, PNG/JPG to 88×88
+      wallet, transfer      UniSat, sending files through the server
+      worker                runs the prover and verifier in the background
+      i18n, messages        language switching, translation table
+    test/                 tests; reference/ is the original Python version of the cryptography
 
-Câu chữ viết bằng tiếng Việt ngay trong mã, bản dịch nằm ở `src/messages.js`. `test/i18n.test.mjs` báo câu thiếu và câu thừa.
+Interface text is written in Vietnamese directly in the code, and the translations are in `src/messages.js`. `test/i18n.test.mjs` reports missing and unused translations.
 
-## Test
+## Tests
 
-    npm test              # mật mã, gian lận, kho tạm, HTLC, tiến độ, bản dịch
-    npm run test:python   # Python kiểm tra pi của JS và ngược lại
-    npm run test:e2e      # cả quy trình trên Chromium, với ví UniSat giả
-    node test/unisat.mjs <thư mục extension UniSat đã giải nén>
+    npm test              # cryptography, fraud, storage, HTLC, progress, translations
+    npm run test:python   # Python verifies pi made by JS, and the other way round
+    npm run test:e2e      # the whole trade in Chromium, with a fake UniSat wallet
+    node test/unisat.mjs <folder of the unpacked UniSat extension>
 
-- `test:e2e` cần Chromium của Playwright, hoặc đặt `CHROMIUM=/usr/bin/google-chrome`. Mất khoảng 2 phút.
-- Các test dùng một blockchain Testnet4 giả (`test/fake-chain.mjs`): có thông dịch script và kiểm tra chữ ký, nhưng không phải Bitcoin Core. Nhánh `regtest` chạy cùng HTLC trên node Bitcoin Core thật.
-- `unisat.mjs` dùng extension thật để ký, nhưng tự trả lời thay API của server UniSat vì server chặn trình duyệt tự động.
+- `test:e2e` needs Playwright's Chromium, or set `CHROMIUM=/usr/bin/google-chrome`. It takes about 2 minutes.
+- **The tests on this branch use a fake Testnet4 chain** (`test/fake-chain.mjs`). It interprets the script and checks signatures, but it is not Bitcoin Core. The `regtest` branch runs the HTLC on a real Bitcoin Core node.
+- `unisat.mjs` signs with the real extension, but answers in place of UniSat's server API, because that server blocks automated browsers.
+
+## Test scenarios
+
+Test names are in Vietnamese; the tables below describe what each one checks. The browser test (`test/e2e.mjs`) covers all three groups in one run, so it has no command per group: use `npm run test:e2e`.
+
+### Successful trade
+
+| Scenario | Expected result | File |
+|---|---|---|
+| The seller creates a link, the buyer checks the proof and locks the payment, the seller claims it | The buyer's page unlocks the image | `test/e2e.mjs` |
+| The same trade with files sent by hand instead of a link | The buyer's page unlocks the image | `test/e2e.mjs` |
+| The seller claims with the right `k` and signature | The transaction is accepted, and the buyer reads `k` from it even before it confirms | `test/htlc.test.mjs` |
+| An honest proof is created and verified | The proof is accepted | `test/core.test.mjs` |
+
+    node --test --test-name-pattern="^claim:|^prove/verify" test/htlc.test.mjs test/core.test.mjs
+
+These two tests also contain some of the fraud cases below.
+
+### Fraud
+
+| Scenario | Expected result | File |
+|---|---|---|
+| The seller encrypts a junk file instead of the image | The proof is rejected | `test/cheat-file.test.mjs` |
+| The seller gives the hash `h` of a different key | The proof is rejected | `test/cheat-key.test.mjs` |
+| `d`, `h`, `c` or `pi` is modified, or `pi` is cut short | The proof is rejected | `test/core.test.mjs` |
+| Someone claims with a wrong `k` | The transaction is rejected | `test/htlc.test.mjs` |
+| A thief who has seen `k` signs with their own key, or changes the receiving address | The transaction is rejected | `test/htlc.test.mjs` |
+| `lock.json` is modified (deadline, key or `h`) | The seller's side refuses the file | `test/htlc.test.mjs` |
+| The buyer is given a forged `pi.bin`, or an image hash that doesn't match | The page doesn't offer to lock the payment | `test/e2e.mjs` |
+
+    node --test test/cheat-*.test.mjs test/core.test.mjs
+    node --test --test-name-pattern="^claim:|lock\.json" test/htlc.test.mjs
+
+### Timeout
+
+| Scenario | Expected result | File |
+|---|---|---|
+| The buyer asks for a refund before the deadline | The transaction is rejected | `test/htlc.test.mjs` |
+| The buyer asks for a refund after the deadline | The transaction is accepted, and `k` stays secret | `test/htlc.test.mjs` |
+| The seller tries to claim within the safety margin | The app refuses, so `k` is not revealed | `test/htlc.test.mjs`, `test/progress.test.mjs` |
+| The seller never claims | The buyer's page offers a refund, and the buyer gets the money back | `test/e2e.mjs` |
+
+    node --test --test-name-pattern="^refund:|offer" test/htlc.test.mjs
+    node --test test/progress.test.mjs
