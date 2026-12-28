@@ -34,7 +34,17 @@ Server giữ file trong `data/deals/` (đổi bằng `DATA_DIR`) để hai bên 
 - k, ảnh gốc và khóa ví không bao giờ được tải lên. Kho tạm hỏng hoặc sửa file thì chỉ làm chậm giao dịch; lock được lưu cả ở máy hai bên. Nhưng server này cũng phục vụ mã của trang, nên vẫn phải tin người chạy nó (hoặc tự chạy bản của mình).
 - d phải lấy từ nguồn khác với link: offer chỉ chứng minh ảnh khớp với d ghi trong chính nó.
 
-Khi đưa lên mạng công khai: đặt sau reverse proxy có HTTPS (giữ nguyên header `Host`, cho phép body 48 MB), chạy với `TRUST_PROXY=1`.
+## Đưa lên server
+
+Cần Docker, một tên miền trỏ về IP của server, và cổng 80, 443 đang trống và mở ra ngoài.
+
+    cp .env.example .env            # sửa DOMAIN thành tên miền của bạn
+    docker compose up -d --build    # chạy lại lệnh này sau mỗi lần git pull
+    docker compose logs -f          # xem log
+
+- `app` chạy `server.mjs`, không mở cổng ra ngoài. `caddy` nhận 80/443, tự xin và gia hạn chứng chỉ HTTPS.
+- File của kho tạm nằm trong volume `deals`, còn nguyên khi khởi động lại hay build lại. `docker compose down -v` sẽ xóa cả volume này.
+- Dùng reverse proxy khác thay cho Caddy: phải có HTTPS, giữ nguyên header `Host`, ghi IP thật vào cuối `X-Forwarded-For`, cho phép body 48 MB, và app chạy với `TRUST_PROXY=1`.
 
 ## Mã nguồn
 

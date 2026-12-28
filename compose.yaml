@@ -1,0 +1,45 @@
+name: zkcp-web
+
+services:
+  app:
+    build: .
+    init: true                      # để container dừng ngay khi nhận SIGTERM
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"              # chỉ đúng khi app nằm sau proxy: đừng mở cổng của app ra ngoài
+    volumes:
+      - deals:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app: { condition: service_healthy }
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"               # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?Hãy đặt DOMAIN trong file .env, xem .env.example}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data            # chứng chỉ HTTPS
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  deals:
+  caddy_data:
+  caddy_config:

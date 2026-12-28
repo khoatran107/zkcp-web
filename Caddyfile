@@ -1,0 +1,9 @@
+# Caddy tự xin và gia hạn chứng chỉ HTTPS cho DOMAIN.
+# Mặc định nó giữ nguyên header Host và tự ghi X-Forwarded-For, đúng thứ app cần.
+{$DOMAIN} {
+	encode
+	request_body {
+		max_size 50MB
+	}
+	reverse_proxy app:5173
+}

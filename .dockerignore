@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!server.mjs
+!storage.mjs
+!src
+!public
+public/dist
